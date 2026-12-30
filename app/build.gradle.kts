@@ -2,7 +2,18 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 android {
     namespace = "com.yup.music"
     compileSdk = 34
-    defaultConfig { applicationId = "com.yup.music"; minSdk = 24; targetSdk = 34; versionCode = 2; versionName = "2.0" }
+    defaultConfig { applicationId = "com.yup.music"; minSdk = 24; targetSdk = 34; versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt(); versionName = "2.1" }
+    signingConfigs {
+        create("stable") { storeFile = file("signing.jks"); storePassword = "musicapp"; keyAlias = "music"; keyPassword = "musicapp" }
+    }
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.getByName("stable")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
+    }
     buildFeatures { compose = true }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

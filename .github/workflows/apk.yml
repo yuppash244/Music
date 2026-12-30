@@ -12,11 +12,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.7" }
       - uses: actions/cache@v4
-        with: { path: ~/.android/debug.keystore, key: debug-key }
+        with: { path: app/signing.jks, key: signing-key-v1 }
+      - name: Make signing key once
+        run: test -f app/signing.jks || keytool -genkeypair -keystore app/signing.jks -storepass musicapp -keypass musicapp -alias music -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Music"
       - name: Build
         run: |
           set -o pipefail
-          gradle assembleDebug --no-daemon 2>&1 | tee log.txt || { grep -E '^e:|What went wrong' -A2 log.txt | head -10 | sed 's/^/::error::/'; exit 1; }
+          gradle assembleRelease --no-daemon 2>&1 | tee log.txt || { grep -E '^e:|What went wrong' -A2 log.txt | head -10 | sed 's/^/::error::/'; exit 1; }
       - name: Release
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release create "build-${{ github.run_number }}" app/build/outputs/apk/debug/app-debug.apk --title "Music build ${{ github.run_number }}" --notes "APK" --latest
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk Music.apk
+          gh release create "build-${{ github.run_number }}" Music.apk --title "Music build ${{ github.run_number }}" --notes "APK" --latest

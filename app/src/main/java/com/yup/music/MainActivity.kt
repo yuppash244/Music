@@ -88,7 +88,7 @@ fun Cover(uri: Uri?, modifier: Modifier, r: Int) {
 fun App() {
     val c = LocalContext.current
     val prefs = remember { c.getSharedPreferences("music", Context.MODE_PRIVATE) }
-    var hue by remember { mutableStateOf(prefs.getFloat("hue", 345f)) }
+    var hue by remember { mutableStateOf(prefs.getFloat("accent", 142f)) }
     var tab by remember { mutableStateOf(0) }
     var dockTop by remember { mutableStateOf(prefs.getBoolean("top", false)) }
     var query by remember { mutableStateOf("") }
@@ -105,23 +105,18 @@ fun App() {
     }
 
     val song = Player.songs.getOrNull(Player.index)
-    val bg = art(song?.uri)
+    var open by remember { mutableStateOf(false) }
+    BackHandler(open) { open = false }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = accent, onSurface = Color.White)) {
-        Box(Modifier.fillMaxSize().background(Color.hsv(hue, .5f, .14f))) {
-            // tiny copy of the cover stretched full screen gives a soft blur on every Android version
-            if (bg != null) {
-                val tiny = remember(bg) { Bitmap.createScaledBitmap(bg.asAndroidBitmap(), 12, 12, true).asImageBitmap() }
-                Image(tiny, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = FilterQuality.High)
-                Box(Modifier.fillMaxSize().background(Color(0x88000000)))
-            }
-            val pad = PaddingValues(20.dp, if (dockTop) 110.dp else 40.dp, 20.dp, if (dockTop) 24.dp else 110.dp)
+        Box(Modifier.fillMaxSize().background(Color(0xFF121212))) {
+            val pad = PaddingValues(20.dp, if (dockTop) 110.dp else 40.dp, 20.dp, if (dockTop) 100.dp else 180.dp)
             AnimatedContent(tab, transitionSpec = {
                 val dir = if (targetState > initialState) 1 else -1
                 (slideInHorizontally(spring(.85f, 300f)) { it / 4 * dir } + fadeIn()) togetherWith fadeOut(tween(120))
             }, label = "tab") { page ->
                 when (page) {
-                    0 -> Now()
+                    0 -> Home(pad, allowed) { ask.launch(permission) }
                     1, 3 -> {
                         val list = Player.songs.withIndex().filter { page == 1 || "${it.value.title} ${it.value.artist}".contains(query, true) }
                         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
@@ -136,7 +131,7 @@ fun App() {
                                 else if (Player.songs.isEmpty()) Text("No music files found on this phone", color = Color.White)
                             }
                             items(list) { (i, s) ->
-                                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { Player.play(c, i); tab = 0 }.padding(vertical = 8.dp),
+                                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { Player.play(c, i) }.padding(vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
                                     Cover(s.uri, Modifier.size(52.dp), 12)
                                     Column(Modifier.padding(start = 14.dp)) {
@@ -167,13 +162,33 @@ fun App() {
                     else -> Column(Modifier.fillMaxSize().padding(pad)) {
                         Text("Theme", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
                         Text("Accent color", color = accent, modifier = Modifier.padding(top = 20.dp))
-                        Slider(hue, { hue = it; prefs.edit().putFloat("hue", it).apply() }, valueRange = 0f..360f)
+                        Slider(hue, { hue = it; prefs.edit().putFloat("accent", it).apply() }, valueRange = 0f..360f)
                         Text("Hold the dock and drag it up or down to move it.", color = Color(0xAAFFFFFF))
                     }
                 }
             }
+            if (song != null) Row(Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = if (dockTop) 24.dp else 104.dp)
+                .fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFF2A2A2A)).clickable { open = true }.padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Cover(song.uri, Modifier.size(44.dp), 6)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(song.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(song.artist, color = Color(0xFFB3B3B3), maxLines = 1, fontSize = 12.sp)
+                }
+                IconButton({ Player.toggle(c) }) { Icon(if (Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play or pause", tint = Color.White) }
+            }
             Dock(tab, dockTop, { tab = it }, { dockTop = it; prefs.edit().putBoolean("top", it).apply() },
                 Modifier.align(if (dockTop) Alignment.TopCenter else Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 28.dp))
+            AnimatedVisibility(open, enter = slideInVertically(spring(.85f, 300f)) { it }, exit = slideOutVertically { it }) {
+                Box(Modifier.fillMaxSize().background(Color(0xFF121212))
+                    .background(Brush.verticalGradient(listOf(accent.copy(alpha = .45f), Color.Transparent)))
+                    .pointerInput(Unit) { detectTapGestures { } }) {
+                    Now()
+                    IconButton({ open = false }, Modifier.padding(top = 36.dp, start = 12.dp)) {
+                        Icon(Icons.Rounded.KeyboardArrowDown, "Close", Modifier.size(34.dp), Color.White)
+                    }
+                }
+            }
         }
     }
 }
@@ -238,6 +253,45 @@ fun Now() {
                 Icon(if (Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play or pause", Modifier.size(46.dp), Color.White)
             }
             IconButton({ Player.play(c, Player.index + 1) }) { Icon(Icons.Rounded.SkipNext, "Next", Modifier.size(44.dp), Color.White) }
+        }
+    }
+}
+
+@Composable
+fun Home(pad: PaddingValues, allowed: Boolean, ask: () -> Unit) {
+    val c = LocalContext.current
+    val songs = Player.songs
+    val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            Text(if (hour < 12) "Good morning" else if (hour < 18) "Good afternoon" else "Good evening",
+                color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            if (!allowed) Button(ask) { Text("Allow access to your music") }
+            else if (songs.isEmpty()) Text("No music files found on this phone", color = Color(0xFFB3B3B3))
+        }
+        items(songs.take(6).withIndex().chunked(2)) { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { (i, s) ->
+                    Row(Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF2A2A2A))
+                        .clickable { Player.play(c, i) }, verticalAlignment = Alignment.CenterVertically) {
+                        Cover(s.uri, Modifier.size(56.dp), 0)
+                        Text(s.title, Modifier.padding(8.dp), Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        if (songs.isNotEmpty()) item {
+            Text("Your songs", Modifier.padding(top = 20.dp, bottom = 8.dp), Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                itemsIndexed(songs) { i, s ->
+                    Column(Modifier.width(140.dp).clickable { Player.play(c, i) }) {
+                        Cover(s.uri, Modifier.size(140.dp), 8)
+                        Text(s.title, Modifier.padding(top = 6.dp), Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(s.artist, color = Color(0xFFB3B3B3), fontSize = 12.sp, maxLines = 1)
+                    }
+                }
+            }
         }
     }
 }

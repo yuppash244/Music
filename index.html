@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Music</title>
+<meta name="claude:search" content="Music is a player that plays audio files from your device with six sound effects and a volume boost. It has a liquid glass look, a draggable dock, a bar visualizer and custom color themes.">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--a:#ff2d55;--b:#ffc814;--bg:#17121f;--blur:18px;--glass:.09;--spring:cubic-bezier(.3,1.45,.5,1);color-scheme:dark}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{background:var(--bg);color:#fff;font:16px Outfit,system-ui,sans-serif;overflow:hidden;transition:background .5s}
+.orb{position:fixed;width:80vmax;height:80vmax;border-radius:50%;background:radial-gradient(circle,var(--a),transparent 65%);opacity:.55;top:-30vmax;left:-30vmax;animation:drift 14s ease-in-out infinite alternate;pointer-events:none}
+.orb+.orb{background:radial-gradient(circle,var(--b),transparent 65%);top:auto;left:auto;right:-35vmax;bottom:-35vmax;animation-delay:-7s}
+@keyframes drift{to{transform:translate(18vmax,14vmax) scale(1.15)}}
+.glass{background:rgba(255,255,255,var(--glass));backdrop-filter:blur(var(--blur)) saturate(170%);-webkit-backdrop-filter:blur(var(--blur)) saturate(170%);border:1px solid #ffffff2b;box-shadow:inset 0 1px 1px #ffffff66,inset 0 -8px 20px #ffffff0d,0 12px 40px #0006}
+main{position:relative;height:100%;max-width:480px;margin:auto;padding:calc(env(safe-area-inset-top) + 20px) 20px 110px;overflow-y:auto}
+.view{display:none}.view.on{display:block;animation:in .5s var(--spring)}
+@keyframes in{from{opacity:0;transform:translateY(24px) scale(.96)}}
+h1{font-size:28px;font-weight:600;margin-bottom:16px}
+.card{border-radius:30px;padding:20px;margin-bottom:14px}
+canvas{width:100%;height:190px;display:block}
+#name{font-size:19px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+small{opacity:.7}
+input[type=range]{width:100%;accent-color:var(--b);height:32px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+button,label.btn{font:inherit;color:#fff;border:1px solid #ffffff30;background:#ffffff14;border-radius:99px;padding:10px 18px;cursor:pointer;transition:transform .35s var(--spring),background .25s}
+button:active,label.btn:active{transform:scale(.9)}
+button.sel{background:linear-gradient(120deg,var(--a),var(--b));color:#17121f;font-weight:600}
+.big{width:76px;height:76px;padding:0;font-size:28px}
+.item{width:100%;display:flex;justify-content:space-between;border-radius:20px;padding:16px 20px;margin-bottom:10px;text-align:left}
+.swatches{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}
+input[type=color]{width:56px;height:40px;border:0;background:none}
+#dock{position:fixed;display:flex;gap:6px;padding:8px;border-radius:40px;touch-action:none;z-index:5;cursor:grab;transition:left .5s var(--spring),top .5s var(--spring),transform .3s var(--spring)}
+#dock.v{flex-direction:column}
+#dock.drag{transition:none;transform:scale(1.08)}
+#dock button{width:58px;height:52px;padding:0;border:0;font-size:12px}
+#dock button.sel{font-size:12px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="orb"></div><div class="orb"></div>
+<main>
+<section class="view on" id="play">
+ <div class="card glass"><canvas id="viz"></canvas></div>
+ <div class="card glass">
+  <div id="name">Pick some songs to start</div><small id="time">0:00 / 0:00</small>
+  <input type="range" id="seek" value="0" max="1000" aria-label="Seek">
+  <div class="row"><button id="prev">Prev</button><button id="pp" class="big sel" aria-label="Play or pause">▶</button><button id="next">Next</button></div>
+ </div>
+ <div class="row"><label class="btn glass">Add songs<input type="file" id="file" accept="audio/*" multiple hidden></label><small id="fxname">Effect: Tone low</small></div>
+</section>
+<section class="view" id="songs"><h1>Songs</h1><div id="list"><p>No songs yet. Tap “Add songs” on the Player tab.</p></div></section>
+<section class="view" id="fx"><h1>Sound effect</h1>
+ <div class="card glass">
+  <div class="row"><span>Effects on</span><button id="power" class="sel">On</button></div>
+  <div class="row" style="margin-top:12px"><input type="range" id="vol" max="1" step=".01" value=".8" aria-label="Volume"><button id="boost">Boost</button></div>
+ </div><div id="fxlist"></div>
+</section>
+<section class="view" id="theme"><h1>Theme</h1>
+ <div class="card glass">
+  <div class="swatches" id="presets"></div>
+  <div class="row">Accent one <input type="color" id="ca"></div>
+  <div class="row">Accent two <input type="color" id="cb"></div>
+  <div class="row">Background <input type="color" id="cbg"></div>
+  <p>Glass blur (lower is smoother)</p><input type="range" id="blur" max="40">
+  <p>Glass frost</p><input type="range" id="glass" max=".3" step=".01">
+ </div>
+</section>
+</main>
+<nav id="dock" class="glass" aria-label="Dock, drag to move"></nav>
+<audio id="au"></audio>
+<script>
+const $=id=>document.getElementById(id),au=$('au');
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+
+/* Audio */
+let ctx,src,out,comp,an,nodes=[],tracks=[],cur=0,on=true,boost=false,fx='Tone low';
+function init(){
+ if(ctx){ctx.resume();return}
+ ctx=new AudioContext();src=ctx.createMediaElementSource(au);
+ out=ctx.createGain();comp=ctx.createDynamicsCompressor();an=ctx.createAnalyser();an.fftSize=64;
+ out.connect(comp).connect(an).connect(ctx.destination);route();level();
+}
+const node=(n,p={})=>{const x=ctx[n]();for(const k in p)x[k].value!==undefined?x[k].value=p[k]:x[k]=p[k];nodes.push(x);return x};
+const filt=(type,f,g)=>{const x=node('createBiquadFilter',{frequency:f,gain:g});x.type=type;return x};
+const FX={
+ 'Electronic tube'(){const w=node('createWaveShaper');w.curve=Float32Array.from({length:1024},(_,i)=>Math.tanh((i/511.5-1)*2)/Math.tanh(2));w.oversample='2x';src.connect(filt('lowshelf',250,3)).connect(w).connect(out)},
+ '3D rotate'(){const p=node('createStereoPanner'),o=node('createOscillator',{frequency:.15}),g=node('createGain',{gain:.9});o.connect(g).connect(p.pan);o.start();src.connect(p).connect(out)},
+ 'Tone low'(){src.connect(filt('lowshelf',180,10)).connect(filt('highshelf',5000,-4)).connect(out)},
+ 'Surround sound'(){const s=node('createChannelSplitter'),m=node('createChannelMerger'),d=node('createDelay'),g=node('createGain',{gain:.7});d.delayTime.value=.018;src.connect(out);src.connect(s);s.connect(d,0);d.connect(g).connect(m,0,1);s.connect(m,1,0);m.connect(out)},
+ 'Magic sound'(){const c=node('createConvolver'),b=ctx.createBuffer(2,ctx.sampleRate*1.8,ctx.sampleRate);for(let ch=0;ch<2;ch++){const d=b.getChannelData(ch);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*(1-i/d.length)**3}c.buffer=b;src.connect(out);src.connect(c).connect(node('createGain',{gain:.4})).connect(out)},
+ 'Live treble'(){src.connect(filt('highshelf',3500,9)).connect(filt('peaking',2500,3)).connect(out)}
+};
+function route(){
+ if(!ctx)return;src.disconnect();nodes.forEach(n=>{n.disconnect();n.stop&&n.stop()});nodes=[];
+ on?FX[fx]():src.connect(out);
+}
+function level(){if(out)out.gain.value=$('vol').value*(boost?2:1);else au.volume=$('vol').value}
+function drawFx(){
+ $('fxname').textContent='Effect: '+(on?fx:'off');
+ $('fxlist').replaceChildren(...Object.keys(FX).map(n=>{const b=document.createElement('button'),sel=on&&n===fx;b.className='item glass'+(sel?' sel':'');b.innerHTML=`<span>${n}</span><span>${sel?'In use':'Use'}</span>`;b.onclick=()=>{fx=n;on=true;init();route();power()};return b}));
+}
+function power(){$('power').textContent=on?'On':'Off';$('power').className=on?'sel':'';drawFx()}
+$('power').onclick=()=>{on=!on;init();route();power()};
+$('boost').onclick=e=>{boost=!boost;init();level();e.target.className=boost?'sel':''};
+$('vol').oninput=level;
+
+/* Songs */
+function play(i){if(!tracks.length)return $('file').click();init();cur=(i+tracks.length)%tracks.length;au.src=tracks[cur].url;au.play().catch(()=>$('name').textContent='This file can’t be played');$('name').textContent=tracks[cur].name;drawList()}
+function drawList(){$('list').replaceChildren(...tracks.map((t,i)=>{const b=document.createElement('button');b.className='item glass'+(i===cur?' sel':'');b.textContent=t.name;b.onclick=()=>play(i);return b}))}
+$('file').onchange=e=>{const first=!tracks.length;for(const f of e.target.files)tracks.push({name:f.name.replace(/\.[^.]+$/,''),url:URL.createObjectURL(f)});if(first&&tracks.length)play(0);else drawList()};
+$('pp').onclick=()=>{if(!au.src)return play(0);init();au.paused?au.play():au.pause()};
+au.onplay=()=>$('pp').textContent='❚❚';au.onpause=()=>$('pp').textContent='▶';
+$('prev').onclick=()=>play(cur-1);$('next').onclick=()=>play(cur+1);au.onended=()=>play(cur+1);
+const mm=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+au.ontimeupdate=()=>{const d=au.duration||0;$('seek').value=d?au.currentTime/d*1000:0;$('time').textContent=mm(au.currentTime)+' / '+mm(d)};
+$('seek').oninput=e=>{if(au.duration)au.currentTime=e.target.value/1000*au.duration};
+
+/* Visualizer */
+const cv=$('viz'),g=cv.getContext('2d'),data=new Uint8Array(32),h=Array(21).fill(8);
+(function frame(t){
+ requestAnimationFrame(frame);
+ const w=cv.clientWidth,H=190;if(!w)return;if(cv.width!==w){cv.width=w;cv.height=H}
+ if(an)an.getByteFrequencyData(data);
+ g.clearRect(0,0,w,H);
+ const gr=g.createLinearGradient(0,0,w,0),s=getComputedStyle(document.documentElement);gr.addColorStop(0,s.getPropertyValue('--a'));gr.addColorStop(1,s.getPropertyValue('--b'));
+ g.strokeStyle=gr;g.lineCap='round';g.lineWidth=w/40;
+ h.forEach((v,i)=>{const target=au.paused?8+14*Math.sin(i/20*Math.PI)*(1+Math.sin(t/600+i/2)):6+data[Math.abs(i-10)*2]/255*160;h[i]+=(target-v)*.25;const x=(i+.5)*w/21;g.beginPath();g.moveTo(x,(H-h[i])/2);g.lineTo(x,(H+h[i])/2);g.stroke()});
+})(0);
+
+/* Movable dock */
+const dock=$('dock');let side=load('side','bottom'),start;
+['Player:play','Songs:songs','Effects:fx','Theme:theme'].forEach((s,i)=>{const[l,id]=s.split(':'),b=document.createElement('button');b.textContent=l;b.dataset.id=id;if(!i)b.className='sel';dock.append(b)});
+function tab(id){document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id===id));[...dock.children].forEach(b=>b.className=b.dataset.id===id?'sel':'')}
+function place(){
+ dock.classList.toggle('v',side==='left'||side==='right');
+ const W=innerWidth,H=innerHeight,w=dock.offsetWidth,h2=dock.offsetHeight;
+ const p={bottom:[(W-w)/2,H-h2-20],top:[(W-w)/2,12],left:[8,(H-h2)/2],right:[W-w-8,(H-h2)/2]}[side];
+ dock.style.left=p[0]+'px';dock.style.top=p[1]+'px';
+ const m=document.querySelector('main').style;m.paddingLeft=side==='left'?'92px':'20px';m.paddingRight=side==='right'?'92px':'20px';m.paddingTop=side==='top'?'96px':'20px';
+}
+dock.onpointerdown=e=>{start={x:e.clientX,y:e.clientY,dx:e.clientX-dock.offsetLeft,dy:e.clientY-dock.offsetTop,id:e.target.dataset.id,moved:false};dock.setPointerCapture(e.pointerId)};
+dock.onpointermove=e=>{if(!start)return;if(Math.hypot(e.clientX-start.x,e.clientY-start.y)>10)start.moved=true;if(start.moved){dock.classList.add('drag');dock.style.left=e.clientX-start.dx+'px';dock.style.top=e.clientY-start.dy+'px'}};
+dock.onpointerup=e=>{if(!start)return;dock.classList.remove('drag');if(start.moved){const x=e.clientX/innerWidth,y=e.clientY/innerHeight,d={left:x,right:1-x,top:y,bottom:1-y};side=Object.keys(d).sort((a,b)=>d[a]-d[b])[0];save('side',side);place()}else if(start.id)tab(start.id);start=null};
+dock.onpointercancel=()=>{start=null;dock.classList.remove('drag');place()};
+dock.onclick=e=>{if(e.detail===0&&e.target.dataset.id)tab(e.target.dataset.id)};
+onresize=place;
+
+/* Themes */
+const PRE={Sunset:['#ff2d55','#ffc814','#17121f'],Ocean:['#2f7bff','#38f2d0','#06182b'],Aurora:['#8a5cff','#3dffa0','#0d1020'],Sakura:['#ff6fae','#ffd1e3','#2a1221']};
+let th=load('theme',{ca:PRE.Sunset[0],cb:PRE.Sunset[1],cbg:PRE.Sunset[2],blur:18,glass:.09});
+function apply(){const r=document.documentElement.style;r.setProperty('--a',th.ca);r.setProperty('--b',th.cb);r.setProperty('--bg',th.cbg);r.setProperty('--blur',th.blur+'px');r.setProperty('--glass',th.glass);for(const k in th)$(k).value=th[k];save('theme',th)}
+for(const k in th)$(k).oninput=e=>{th[k]=e.target.value;apply()};
+for(const[n,[ca,cb,cbg]]of Object.entries(PRE)){const b=document.createElement('button');b.textContent=n;b.onclick=()=>{Object.assign(th,{ca,cb,cbg});apply()};$('presets').append(b)}
+apply();drawFx();place();document.fonts.ready.then(place);
+</script>
+</body>
+</html>

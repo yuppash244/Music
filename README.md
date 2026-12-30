@@ -1,5 +1,5 @@
 # Music
 
-A web music player with six sound effects, volume boost, a liquid glass UI, a movable dock and custom themes.
+Native Android music player (Kotlin, Jetpack Compose).
 
-Open `index.html` in a browser and tap **Add songs**.
+[Download the latest APK](https://github.com/yuppash244/Music/releases/latest/download/app-debug.apk)

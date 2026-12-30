@@ -1,59 +1,87 @@
 package com.yup.music
 
+import android.Manifest
+import android.content.ContentUris
 import android.content.Context
-import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
-import android.provider.OpenableColumns
+import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.*
 import kotlin.math.*
 
-fun Context.title(u: Uri): String = runCatching {
-    contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-        if (it.moveToFirst()) it.getString(0).substringBeforeLast('.') else null
+fun scan(c: Context): List<Song> = runCatching {
+    val out = mutableListOf<Song>()
+    val base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+    c.contentResolver.query(base, arrayOf("_id", "title", "artist"), "is_music != 0", null, "title COLLATE NOCASE")?.use {
+        while (it.moveToNext()) out += Song(ContentUris.withAppendedId(base, it.getLong(0)), it.getString(1) ?: "Unknown", it.getString(2) ?: "Unknown artist")
     }
-}.getOrNull() ?: "Unknown song"
+    out
+}.getOrDefault(emptyList())
+
+@Composable
+fun art(uri: Uri?): ImageBitmap? {
+    val c = LocalContext.current
+    return produceState<ImageBitmap?>(null, uri) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val r = MediaMetadataRetriever()
+                try {
+                    r.setDataSource(c, uri!!)
+                    r.embeddedPicture?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                        ?.let { Bitmap.createScaledBitmap(it, 480, 480, true).asImageBitmap() }
+                } finally { r.release() }
+            }.getOrNull()
+        }
+    }.value
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val prefs = getSharedPreferences("music", MODE_PRIVATE)
-        if (Player.songs.isEmpty()) Player.songs = prefs.getString("songs", "")!!.split("\n").filter { it.isNotEmpty() }.map(Uri::parse)
-        setContent { MaterialTheme(colorScheme = darkColorScheme()) { App() } }
+        setContent { App() }
     }
 }
 
-fun Modifier.glass(r: Int = 30) = clip(RoundedCornerShape(r.dp))
-    .background(Brush.verticalGradient(listOf(Color(0x38FFFFFF), Color(0x12FFFFFF))))
-    .border(1.dp, Brush.linearGradient(listOf(Color(0x99FFFFFF), Color(0x14FFFFFF), Color(0x55FFFFFF))), RoundedCornerShape(r.dp))
+fun Modifier.glass(r: Int = 28, fill: Float = .14f) = clip(RoundedCornerShape(r.dp))
+    .background(Color.White.copy(alpha = fill))
+    .border(1.dp, Brush.verticalGradient(listOf(Color(0xAAFFFFFF), Color(0x18FFFFFF), Color(0x66FFFFFF))), RoundedCornerShape(r.dp))
 
 @Composable
-fun Pill(text: String, selected: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val scale by animateFloatAsState(if (selected) 1f else 0.95f, spring(Spring.DampingRatioMediumBouncy), label = "s")
-    val c = MaterialTheme.colorScheme.primary
-    Box(modifier.scale(scale).glass().background(if (selected) c.copy(alpha = .55f) else Color.Transparent)
-        .clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 13.dp), Alignment.Center) { Text(text, color = Color.White) }
+fun Cover(uri: Uri?, modifier: Modifier, r: Int) {
+    val img = art(uri)
+    val a = MaterialTheme.colorScheme.primary
+    Box(modifier.clip(RoundedCornerShape(r.dp)).background(Brush.linearGradient(listOf(a, a.copy(alpha = .25f)))), Alignment.Center) {
+        if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Icon(Icons.Rounded.MusicNote, null, Modifier.fillMaxSize(.45f), Color.White)
+    }
 }
 
 @Composable
@@ -61,141 +89,155 @@ fun App() {
     val c = LocalContext.current
     val prefs = remember { c.getSharedPreferences("music", Context.MODE_PRIVATE) }
     var hue by remember { mutableStateOf(prefs.getFloat("hue", 345f)) }
-    var hue2 by remember { mutableStateOf(prefs.getFloat("hue2", 45f)) }
-    var dark by remember { mutableStateOf(prefs.getFloat("dark", .12f)) }
     var tab by remember { mutableStateOf(0) }
-    var side by remember { mutableStateOf(prefs.getString("side", "bottom")!!) }
-    val a = Color.hsv(hue, .8f, 1f)
-    val b = Color.hsv(hue2, .8f, 1f)
-    fun saveTheme() = prefs.edit().putFloat("hue", hue).putFloat("hue2", hue2).putFloat("dark", dark).apply()
+    var dockTop by remember { mutableStateOf(prefs.getBoolean("top", false)) }
+    var query by remember { mutableStateOf("") }
+    val accent = Color.hsv(hue, .7f, 1f)
 
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        uris.forEach { runCatching { c.contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
-        Player.songs = (Player.songs + uris).distinct()
-        prefs.edit().putString("songs", Player.songs.joinToString("\n")).apply()
-    }
-    val drift by rememberInfiniteTransition(label = "bg").animateFloat(0f, 1f,
-        infiniteRepeatable(tween(12000), RepeatMode.Reverse), label = "d")
-
+    val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+    var allowed by remember { mutableStateOf(c.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
+    LaunchedEffect(Unit) { if (!allowed) ask.launch(permission) }
+    LaunchedEffect(allowed) { if (allowed && !Player.playing) Player.songs = withContext(Dispatchers.IO) { scan(c) } }
     LaunchedEffect(Player.effect, Player.on, Player.playing) {
         var t = 0f
-        while (Player.playing && Player.on && Player.effect == "3D rotate") {
-            t += .05f; Player.pan(sin(t)); delay(50)
-        }
+        while (Player.playing && Player.on && Player.effect == "3D rotate") { t += .05f; Player.pan(sin(t)); delay(50) }
     }
 
-    MaterialTheme(colorScheme = darkColorScheme(primary = a, secondary = b)) {
-        BoxWithConstraints(Modifier.fillMaxSize().background(Color.hsv(hue, .45f, dark))) {
-            val w = constraints.maxWidth.toFloat()
-            val h = constraints.maxHeight.toFloat()
-            Canvas(Modifier.fillMaxSize()) {
-                fun orb(color: Color, o: Offset) = drawCircle(Brush.radialGradient(listOf(color.copy(alpha = .55f), Color.Transparent), o, w), w, o)
-                orb(a, Offset(w * drift * .6f, h * .15f))
-                orb(b, Offset(w * (1 - drift * .5f), h * (.9f - drift * .2f)))
+    val song = Player.songs.getOrNull(Player.index)
+    val bg = art(song?.uri)
+
+    MaterialTheme(colorScheme = darkColorScheme(primary = accent, onSurface = Color.White)) {
+        Box(Modifier.fillMaxSize().background(Color.hsv(hue, .5f, .14f))) {
+            // tiny copy of the cover stretched full screen gives a soft blur on every Android version
+            if (bg != null) {
+                val tiny = remember(bg) { Bitmap.createScaledBitmap(bg.asAndroidBitmap(), 12, 12, true).asImageBitmap() }
+                Image(tiny, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = FilterQuality.High)
+                Box(Modifier.fillMaxSize().background(Color(0x88000000)))
             }
-            val pad = PaddingValues(start = if (side == "left") 100.dp else 20.dp, end = if (side == "right") 100.dp else 20.dp,
-                top = if (side == "top") 100.dp else 24.dp, bottom = if (side == "bottom") 100.dp else 24.dp)
-            AnimatedContent(tab, Modifier.fillMaxSize().padding(pad), transitionSpec = {
-                (fadeIn(tween(350)) + scaleIn(initialScale = .92f)) togetherWith fadeOut(tween(200))
+            val pad = PaddingValues(20.dp, if (dockTop) 110.dp else 40.dp, 20.dp, if (dockTop) 24.dp else 110.dp)
+            AnimatedContent(tab, transitionSpec = {
+                val dir = if (targetState > initialState) 1 else -1
+                (slideInHorizontally(spring(.85f, 300f)) { it / 4 * dir } + fadeIn()) togetherWith fadeOut(tween(120))
             }, label = "tab") { page ->
-                LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    when (page) {
-                        0 -> item { NowPlaying(a, b) { pick.launch(arrayOf("audio/*")) } }
-                        1 -> {
-                            item { Pill("Add songs") { pick.launch(arrayOf("audio/*")) } }
-                            itemsIndexed(Player.songs) { i, u ->
-                                Pill(remember(u) { c.title(u) }, i == Player.index, Modifier.fillMaxWidth()) { Player.play(c, i) }
+                when (page) {
+                    0 -> Now()
+                    1, 3 -> {
+                        val list = Player.songs.withIndex().filter { page == 1 || "${it.value.title} ${it.value.artist}".contains(query, true) }
+                        LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
+                            item {
+                                Text(if (page == 1) "Library" else "Search", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.height(12.dp))
+                                if (page == 3) TextField(query, { query = it }, Modifier.fillMaxWidth().glass(), singleLine = true,
+                                    placeholder = { Text("Songs or artists") },
+                                    colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
+                                if (!allowed) Button({ ask.launch(permission) }) { Text("Allow access to your music") }
+                                else if (Player.songs.isEmpty()) Text("No music files found on this phone", color = Color.White)
                             }
-                        }
-                        2 -> {
-                            item { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Pill(if (Player.on) "Effects on" else "Effects off", Player.on) { Player.on = !Player.on; Player.apply() }
-                                Pill("Boost", Player.boost) { Player.boost = !Player.boost; Player.apply() }
-                            } }
-                            item { Slider(Player.volume, { Player.volume = it; Player.pan(0f) }) }
-                            items(EFFECTS) { n ->
-                                val used = Player.on && Player.effect == n
-                                Pill(if (used) "$n  (in use)" else n, used, Modifier.fillMaxWidth()) { Player.effect = n; Player.on = true; Player.apply() }
-                            }
-                        }
-                        else -> item {
-                            Column(Modifier.glass().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    listOf("Sunset" to (345f to 45f), "Ocean" to (218f to 170f), "Aurora" to (260f to 145f)).forEach { (n, p) ->
-                                        Pill(n) { hue = p.first; hue2 = p.second; saveTheme() }
+                            items(list) { (i, s) ->
+                                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { Player.play(c, i); tab = 0 }.padding(vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Cover(s.uri, Modifier.size(52.dp), 12)
+                                    Column(Modifier.padding(start = 14.dp)) {
+                                        Text(s.title, color = if (i == Player.index) accent else Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                                        Text(s.artist, color = Color(0xAAFFFFFF), maxLines = 1, fontSize = 13.sp)
                                     }
                                 }
-                                Text("Accent one", color = a); Slider(hue, { hue = it; saveTheme() }, valueRange = 0f..360f)
-                                Text("Accent two", color = b); Slider(hue2, { hue2 = it; saveTheme() }, valueRange = 0f..360f)
-                                Text("Background brightness", color = Color.White); Slider(dark, { dark = it; saveTheme() }, valueRange = 0f..0.3f)
                             }
                         }
                     }
+                    2 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        item { Text("Sound", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold) }
+                        item {
+                            Column(Modifier.glass().padding(18.dp)) {
+                                Toggle("Effects", Player.on) { Player.on = it; Player.apply() }
+                                Toggle("Volume boost", Player.boost) { Player.boost = it; Player.apply() }
+                                Slider(Player.volume, { Player.volume = it; Player.pan(0f) })
+                            }
+                        }
+                        items(EFFECTS) { n ->
+                            val used = Player.on && Player.effect == n
+                            Row(Modifier.fillMaxWidth().glass(22, if (used) .3f else .1f).clickable { Player.effect = n; Player.on = true; Player.apply() }.padding(18.dp)) {
+                                Text(n, Modifier.weight(1f), Color.White)
+                                if (used) Icon(Icons.Rounded.Check, "In use", tint = accent)
+                            }
+                        }
+                    }
+                    else -> Column(Modifier.fillMaxSize().padding(pad)) {
+                        Text("Theme", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                        Text("Accent color", color = accent, modifier = Modifier.padding(top = 20.dp))
+                        Slider(hue, { hue = it; prefs.edit().putFloat("hue", it).apply() }, valueRange = 0f..360f)
+                        Text("Hold the dock and drag it up or down to move it.", color = Color(0xAAFFFFFF))
+                    }
                 }
             }
-
-            // Movable dock: drag it, and it snaps to the nearest edge
-            var size by remember { mutableStateOf(IntSize.Zero) }
-            var drag by remember { mutableStateOf<Offset?>(null) }
-            val m = 24f
-            val target = when (side) {
-                "top" -> Offset((w - size.width) / 2, m)
-                "left" -> Offset(m, (h - size.height) / 2)
-                "right" -> Offset(w - size.width - m, (h - size.height) / 2)
-                else -> Offset((w - size.width) / 2, h - size.height - m)
-            }
-            val pos by animateOffsetAsState(drag ?: target, if (drag == null) spring(.65f, 300f) else snap(), label = "dock")
-            val dockMod = Modifier.offset { IntOffset(pos.x.roundToInt(), pos.y.roundToInt()) }.onSizeChanged { size = it }
-                .pointerInput(target) {
-                    detectDragGestures(
-                        onDragStart = { drag = target },
-                        onDrag = { change, d -> change.consume(); drag = drag?.plus(d) },
-                        onDragCancel = { drag = null },
-                        onDragEnd = {
-                            drag?.let {
-                                val x = (it.x + size.width / 2) / w
-                                val y = (it.y + size.height / 2) / h
-                                side = listOf("left" to x, "right" to 1 - x, "top" to y, "bottom" to 1 - y).minByOrNull { p -> p.second }!!.first
-                                prefs.edit().putString("side", side).apply()
-                            }
-                            drag = null
-                        })
-                }.glass(40).padding(8.dp)
-            val buttons = @Composable {
-                listOf("Play", "Songs", "FX", "Theme").forEachIndexed { i, n -> Pill(n, tab == i) { tab = i } }
-            }
-            if (side == "left" || side == "right") Column(dockMod, horizontalAlignment = Alignment.CenterHorizontally) { buttons() }
-            else Row(dockMod) { buttons() }
+            Dock(tab, dockTop, { tab = it }, { dockTop = it; prefs.edit().putBoolean("top", it).apply() },
+                Modifier.align(if (dockTop) Alignment.TopCenter else Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 28.dp))
         }
     }
 }
 
 @Composable
-fun NowPlaying(a: Color, b: Color, add: () -> Unit) {
+fun Toggle(label: String, on: Boolean, set: (Boolean) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
+    Text(label, Modifier.weight(1f), Color.White)
+    Switch(on, set)
+}
+
+@Composable
+fun Dock(tab: Int, top: Boolean, select: (Int) -> Unit, move: (Boolean) -> Unit, modifier: Modifier) {
+    val icons = listOf(Icons.Rounded.Home, Icons.Rounded.LibraryMusic, Icons.Rounded.GraphicEq, Icons.Rounded.Search, Icons.Rounded.Palette)
+    var finger by remember { mutableStateOf<Float?>(null) }
+    var lift by remember { mutableStateOf(0f) }
+    BoxWithConstraints(modifier.fillMaxWidth().height(68.dp).offset { IntOffset(0, lift.toInt()) }) {
+        val w = constraints.maxWidth.toFloat()
+        val cell = w / icons.size
+        val x by animateFloatAsState(finger?.minus(cell / 2)?.coerceIn(0f, w - cell) ?: (tab * cell), spring(.7f, 400f), label = "lens")
+        val grow by animateFloatAsState(if (finger != null) 1.22f else 1f, spring(.5f, 500f), label = "grow")
+        val pick by rememberUpdatedState(select)
+        val isTop by rememberUpdatedState(top)
+        Box(Modifier.fillMaxSize().shadow(18.dp, CircleShape).background(Color(0x66202028), CircleShape).glass(34, .16f)
+            .pointerInput(w) { detectTapGestures { pick((it.x / cell).toInt().coerceIn(0, 4)) } }
+            .pointerInput(w) {
+                detectHorizontalDragGestures(onDragStart = { finger = it.x },
+                    onDragEnd = { finger?.let { pick((it / cell).toInt().coerceIn(0, 4)) }; finger = null },
+                    onDragCancel = { finger = null }) { p, _ -> finger = p.position.x }
+            }
+            .pointerInput(w) {
+                detectDragGesturesAfterLongPress(onDrag = { p, d -> p.consume(); lift += d.y },
+                    onDragEnd = { if (abs(lift) > 200f) move(!isTop); lift = 0f }, onDragCancel = { lift = 0f })
+            })
+        // the sliding glass lens
+        Box(Modifier.offset { IntOffset(x.toInt(), 0) }.width(maxWidth / 5).fillMaxHeight().padding(3.dp).scale(grow).glass(32, .16f))
+        Row(Modifier.fillMaxSize()) {
+            icons.forEachIndexed { i, icon ->
+                val s by animateFloatAsState(if (i == tab) 1.15f else 1f, spring(.45f, 500f), label = "icon")
+                Box(Modifier.weight(1f).fillMaxHeight(), Alignment.Center) { Icon(icon, null, Modifier.size(30.dp).scale(s), Color.White) }
+            }
+        }
+    }
+}
+
+@Composable
+fun Now() {
     val c = LocalContext.current
     var pos by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) { while (true) { pos = Player.position; delay(300) } }
-    val phase by rememberInfiniteTransition(label = "v").animateFloat(0f, (2 * PI).toFloat(),
-        infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "p")
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Canvas(Modifier.fillMaxWidth().height(230.dp).glass().padding(24.dp)) {
-            val brush = Brush.horizontalGradient(listOf(a, b))
-            for (i in 0 until 21) {
-                val env = sin(PI * (i + 1) / 22).toFloat()
-                val live = if (Player.playing) .35f + .65f * abs(sin(phase + i * 1.7f)) else .15f
-                val len = size.height * env * live
-                val x = size.width * (i + .5f) / 21
-                drawLine(brush, Offset(x, (size.height - len) / 2), Offset(x, (size.height + len) / 2), size.width / 40, StrokeCap.Round)
-            }
-        }
-        val song = Player.songs.getOrNull(Player.index)
-        Text(song?.let { c.title(it) } ?: "Add songs to start", color = Color.White, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+    val song = Player.songs.getOrNull(Player.index)
+    val size by animateFloatAsState(if (Player.playing) 1f else .84f, spring(.55f, 200f), label = "cover")
+    Column(Modifier.fillMaxSize().padding(horizontal = 28.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+        Cover(song?.uri, Modifier.fillMaxWidth().aspectRatio(1f).scale(size).shadow(30.dp, RoundedCornerShape(32.dp)), 32)
+        Spacer(Modifier.height(28.dp))
+        Text(song?.title ?: "Nothing to play", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(song?.artist ?: "Add music to your phone", color = Color(0xAAFFFFFF), maxLines = 1)
         val d = Player.duration
-        Slider(if (d > 0) pos.toFloat() / d else 0f, { Player.seek((it * d).toInt()); pos = (it * d).toInt() })
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Pill("Prev") { Player.play(c, Player.index - 1) }
-            Pill(if (Player.playing) "Pause" else "Play", true) { if (song == null) add() else Player.toggle(c) }
-            Pill("Next") { Player.play(c, Player.index + 1) }
+        Slider(if (d > 0) pos.toFloat() / d else 0f, { pos = (it * d).toInt(); Player.seek(pos) })
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+            IconButton({ Player.play(c, Player.index - 1) }) { Icon(Icons.Rounded.SkipPrevious, "Previous", Modifier.size(44.dp), Color.White) }
+            Box(Modifier.size(78.dp).glass(40, .24f).clickable { Player.toggle(c) }, Alignment.Center) {
+                Icon(if (Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play or pause", Modifier.size(46.dp), Color.White)
+            }
+            IconButton({ Player.play(c, Player.index + 1) }) { Icon(Icons.Rounded.SkipNext, "Next", Modifier.size(44.dp), Color.White) }
         }
     }
 }

@@ -8,6 +8,8 @@ import androidx.compose.runtime.*
 
 val EFFECTS = listOf("Electronic tube", "3D rotate", "Tone low", "Surround sound", "Magic sound", "Live treble")
 
+data class Song(val uri: Uri, val title: String, val artist: String)
+
 object Player {
     private var mp: MediaPlayer? = null
     private var eq: Equalizer? = null
@@ -15,7 +17,7 @@ object Player {
     private var virt: Virtualizer? = null
     private var loud: LoudnessEnhancer? = null
     private var reverb: PresetReverb? = null
-    var songs by mutableStateOf(listOf<Uri>())
+    var songs by mutableStateOf(listOf<Song>())
     var index by mutableStateOf(0)
     var playing by mutableStateOf(false)
     var effect by mutableStateOf("Tone low")
@@ -33,7 +35,7 @@ object Player {
         index = (i + songs.size) % songs.size
         val p = MediaPlayer()
         runCatching {
-            p.setDataSource(c.applicationContext, songs[index])
+            p.setDataSource(c.applicationContext, songs[index].uri)
             p.prepare()
         }.onFailure { p.release(); return }
         mp = p

@@ -91,6 +91,7 @@ fun App() {
     var hue by remember { mutableStateOf(prefs.getFloat("accent", 142f)) }
     var tab by remember { mutableStateOf(0) }
     var dockTop by remember { mutableStateOf(prefs.getBoolean("top", false)) }
+    remember { Glass.tint = prefs.getFloat("tint", .35f) }
     var query by remember { mutableStateOf("") }
     val accent = Color.hsv(hue, .7f, 1f)
 
@@ -111,6 +112,8 @@ fun App() {
     MaterialTheme(colorScheme = darkColorScheme(primary = accent, onSurface = Color.White)) {
         Box(Modifier.fillMaxSize().background(Color(0xFF121212))) {
             val pad = PaddingValues(20.dp, if (dockTop) 110.dp else 40.dp, 20.dp, if (dockTop) 100.dp else 180.dp)
+            Box(Modifier.fillMaxSize().backdrop().background(Color(0xFF121212))
+                .background(Brush.verticalGradient(0f to accent.copy(alpha = .3f), .45f to Color.Transparent))) {
             AnimatedContent(tab, transitionSpec = {
                 val dir = if (targetState > initialState) 1 else -1
                 (slideInHorizontally(spring(.85f, 300f)) { it / 4 * dir } + fadeIn()) togetherWith fadeOut(tween(120))
@@ -163,12 +166,15 @@ fun App() {
                         Text("Theme", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
                         Text("Accent color", color = accent, modifier = Modifier.padding(top = 20.dp))
                         Slider(hue, { hue = it; prefs.edit().putFloat("accent", it).apply() }, valueRange = 0f..360f)
+                        Text("Liquid Glass: clear to tinted", color = Color.White, modifier = Modifier.padding(top = 16.dp))
+                        Slider(Glass.tint, { Glass.tint = it; prefs.edit().putFloat("tint", it).apply() })
                         Text("Hold the dock and drag it up or down to move it.", color = Color(0xAAFFFFFF))
                     }
                 }
             }
+            }
             if (song != null) Row(Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = if (dockTop) 24.dp else 104.dp)
-                .fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFF2A2A2A)).clickable { open = true }.padding(8.dp),
+                .fillMaxWidth().liquid(22).clickable { open = true }.padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Cover(song.uri, Modifier.size(44.dp), 6)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -211,7 +217,7 @@ fun Dock(tab: Int, top: Boolean, select: (Int) -> Unit, move: (Boolean) -> Unit,
         val grow by animateFloatAsState(if (finger != null) 1.22f else 1f, spring(.5f, 500f), label = "grow")
         val pick by rememberUpdatedState(select)
         val isTop by rememberUpdatedState(top)
-        Box(Modifier.fillMaxSize().shadow(18.dp, CircleShape).background(Color(0x66202028), CircleShape).glass(34, .16f)
+        Box(Modifier.fillMaxSize().shadow(18.dp, CircleShape).liquid(34)
             .pointerInput(w) { detectTapGestures { pick((it.x / cell).toInt().coerceIn(0, 4)) } }
             .pointerInput(w) {
                 detectHorizontalDragGestures(onDragStart = { finger = it.x },
@@ -223,7 +229,7 @@ fun Dock(tab: Int, top: Boolean, select: (Int) -> Unit, move: (Boolean) -> Unit,
                     onDragEnd = { if (abs(lift) > 200f) move(!isTop); lift = 0f }, onDragCancel = { lift = 0f })
             })
         // the sliding glass lens
-        Box(Modifier.offset { IntOffset(x.toInt(), 0) }.width(maxWidth / 5).fillMaxHeight().padding(3.dp).scale(grow).glass(32, .16f))
+        Box(Modifier.offset { IntOffset(x.toInt(), 0) }.width(maxWidth / 5).fillMaxHeight().padding(3.dp).scale(grow).liquid(32, 1.3f))
         Row(Modifier.fillMaxSize()) {
             icons.forEachIndexed { i, icon ->
                 val s by animateFloatAsState(if (i == tab) 1.15f else 1f, spring(.45f, 500f), label = "icon")

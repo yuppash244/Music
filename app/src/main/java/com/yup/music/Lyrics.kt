@@ -44,7 +44,7 @@ fun findLyrics(title: String, artist: String, seconds: Int): String? {
 
 @Composable
 fun LyricsView(text: String, pos: Int, status: String) {
-    val lines = remember(text) { lyricLines(text).filter { it.second.isNotBlank() } }
+    val lines = remember(text) { withBreaks(lyricLines(text)) }
     val current = lines.indexOfLast { it.first != null && it.first!! <= pos }
     val state = rememberLazyListState()
     val back = lerp(MaterialTheme.colorScheme.primary, Color.Black, .55f)
@@ -62,10 +62,25 @@ fun LyricsView(text: String, pos: Int, status: String) {
                 val lit = i == current || line.first == null
                 val color by animateColorAsState(if (lit) Color.White else Color.White.copy(alpha = if (i < current) .55f else .32f), tween(400), label = "c")
                 val size by animateFloatAsState(if (lit) 1f else .9f, spring(.7f, 250f), label = "s")
-                Text(line.second, Modifier.fillMaxWidth().clickable(enabled = line.first != null) { Player.seek(line.first!!) }.padding(vertical = 10.dp)
+                Text(line.second.ifBlank { "♪  ♪  ♪" }, Modifier.fillMaxWidth().clickable(enabled = line.first != null) { Player.seek(line.first!!) }.padding(vertical = 10.dp)
                     .graphicsLayer { scaleX = size; scaleY = size; transformOrigin = TransformOrigin(0f, .5f) },
                     color = color, fontSize = 25.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
+}
+
+fun withBreaks(raw: List<Pair<Int?, String>>): List<Pair<Int?, String>> {
+    val timed = raw.filter { it.first != null }.sortedBy { it.first }
+    if (timed.isEmpty()) return raw.filter { it.second.isNotBlank() }
+    val out = mutableListOf<Pair<Int?, String>>()
+    if (timed[0].first!! > 3000) out += 0 to ""
+    timed.forEachIndexed { i, line ->
+        out += line
+        val next = timed.getOrNull(i + 1)?.first ?: Int.MAX_VALUE
+        // only line start times are known, so guess how long the line is sung from its length
+        val sung = line.first!! + (1800 + line.second.length * 130).coerceAtMost(7000)
+        if (line.second.isNotBlank() && next - sung > 2500) out += sung to ""
+    }
+    return out.filterIndexed { i, l -> l.second.isNotBlank() || i == 0 || out[i - 1].second.isNotBlank() }
 }

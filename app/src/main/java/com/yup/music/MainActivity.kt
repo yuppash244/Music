@@ -93,10 +93,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-fun Modifier.glass(r: Int = 28, fill: Float = .14f) = clip(RoundedCornerShape(r.dp))
-    .background(Color.White.copy(alpha = fill))
-    .border(1.dp, Brush.verticalGradient(listOf(Color(0xAAFFFFFF), Color(0x18FFFFFF), Color(0x66FFFFFF))), RoundedCornerShape(r.dp))
-
 @Composable
 fun Cover(uri: Uri?, modifier: Modifier, r: Int) {
     val img = art(uri)
@@ -121,6 +117,12 @@ fun App() {
     val accent = if (swatch != 0) Color(swatch) else Color.hsv(hue, .7f, 1f)
 
     val look = Looks.current(c)
+    val photoPick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
+        if (u != null) runCatching {
+            c.contentResolver.openInputStream(u)!!.use { i -> Wall.file(c).outputStream().use { i.copyTo(it) } }
+            Wall.version++
+        }
+    }
     val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
     var allowed by remember { mutableStateOf(c.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
@@ -138,8 +140,8 @@ fun App() {
     MaterialTheme(colorScheme = darkColorScheme(primary = accent, onSurface = Color.White)) {
         Box(Modifier.fillMaxSize().background(Color(look.bottom))) {
             val pad = PaddingValues(20.dp, if (dockTop) 110.dp else 40.dp, 20.dp, if (dockTop) 100.dp else 180.dp)
-            Box(Modifier.fillMaxSize().background(Color(look.bottom))
-                .background(look.brush)) {
+            Backdrop(look, accent)
+            Box(Modifier.fillMaxSize()) {
             AnimatedContent(tab, transitionSpec = {
                 val dir = if (targetState > initialState) 1 else -1
                 (slideInHorizontally(spring(.85f, 300f)) { it / 4 * dir } + fadeIn()) togetherWith fadeOut(tween(120))
@@ -166,9 +168,14 @@ fun App() {
                     2 -> Effects(pad)
                     else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad)) {
                         Text("Theme", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                        Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Use my photo", Modifier.press { photoPick.launch("image/*") }.glass(20, .4f).padding(horizontal = 18.dp, vertical = 12.dp), Color.White)
+                            if (Wall.version >= 0 && Wall.file(c).exists()) Text("Remove photo",
+                                Modifier.press { Wall.file(c).delete(); Wall.version++ }.glass(20, .1f).padding(horizontal = 18.dp, vertical = 12.dp), Color.White)
+                        }
                         LazyRow(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             itemsIndexed(LOOKS) { i, l ->
-                                Box(Modifier.press { Looks.set(c, i) }.clip(RoundedCornerShape(18.dp)).background(l.brush)
+                                Box(Modifier.press { Looks.set(c, i); Wall.file(c).delete(); Wall.version++ }.clip(RoundedCornerShape(18.dp)).background(l.brush)
                                     .border(if (l == look) 3.dp else 1.dp, Color(0x99FFFFFF), RoundedCornerShape(18.dp)).padding(horizontal = 18.dp, vertical = 24.dp)) {
                                     Text(l.name, color = Color.White)
                                 }

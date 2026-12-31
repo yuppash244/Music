@@ -164,7 +164,7 @@ fun App() {
                         }
                     }
                     2 -> Effects(pad)
-                    else -> Column(Modifier.fillMaxSize().padding(pad)) {
+                    else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad)) {
                         Text("Theme", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
                         LazyRow(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             itemsIndexed(LOOKS) { i, l ->

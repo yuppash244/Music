@@ -12,7 +12,7 @@ import java.nio.ByteBuffer
 import kotlin.math.*
 
 val EFFECTS = listOf("Electronic tube", "3D rotate", "Tone low", "Surround sound", "Magic sound", "Live treble")
-data class Song(val uri: Uri, val title: String, val artist: String)
+data class Song(val uri: Uri, val title: String, val artist: String, val album: String = "")
 
 // The effects are computed here on the samples, so they do not depend on the phone's audio effects
 class Dsp : AudioProcessor {
@@ -100,6 +100,7 @@ object Player {
     private var exo: ExoPlayer? = null
     private val dsp = Dsp()
     var songs by mutableStateOf(listOf<Song>())
+    var queue by mutableStateOf(listOf<Int>())
     var index by mutableStateOf(0)
     var playing by mutableStateOf(false)
     var effect by mutableStateOf("Tone low")
@@ -120,7 +121,7 @@ object Player {
         p.setAudioAttributes(AudioAttributes.DEFAULT, true)
         p.addListener(object : androidx.media3.common.Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
-            override fun onPlaybackStateChanged(state: Int) { if (state == androidx.media3.common.Player.STATE_ENDED) play(c, index + 1) }
+            override fun onPlaybackStateChanged(state: Int) { if (state == androidx.media3.common.Player.STATE_ENDED) step(c, 1) }
         })
         return p
     }
@@ -133,6 +134,11 @@ object Player {
         p.setMediaItem(MediaItem.fromUri(songs[index].uri))
         p.prepare()
         p.play()
+    }
+
+    fun step(c: Context, d: Int) {
+        val q = queue.ifEmpty { songs.indices.toList() }
+        if (q.isNotEmpty()) play(c, q[(q.indexOf(index) + d).mod(q.size)])
     }
 
     fun toggle(c: Context) {

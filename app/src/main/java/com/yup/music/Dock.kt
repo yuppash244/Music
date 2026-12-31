@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.*
 import kotlin.math.*
 
 @Composable
-fun Dock(tab: Int, top: Boolean, select: (Int) -> Unit, move: (Boolean) -> Unit, modifier: Modifier) {
+fun Dock(tab: Int, top: Boolean, locked: Boolean, select: (Int) -> Unit, move: (Boolean) -> Unit, modifier: Modifier) {
     val icons = listOf(Icons.Rounded.Home, Icons.Rounded.LibraryMusic, Icons.Rounded.GraphicEq, Icons.Rounded.Search, Icons.Rounded.Palette)
     var finger by remember { mutableStateOf<Offset?>(null) }
     var last by remember { mutableStateOf(Offset.Zero) }
@@ -26,13 +26,14 @@ fun Dock(tab: Int, top: Boolean, select: (Int) -> Unit, move: (Boolean) -> Unit,
     val pick by rememberUpdatedState(select)
     val current by rememberUpdatedState(tab)
     val isTop by rememberUpdatedState(top)
+    val fixed by rememberUpdatedState(locked)
     val press by animateFloatAsState(if (finger != null) 1f else 0f, spring(.4f, 350f), label = "press")
     val y by animateFloatAsState(lift, spring(.5f, 300f), label = "lift")
     BoxWithConstraints(modifier.fillMaxWidth().height(68.dp).offset { IntOffset(0, y.toInt()) }
         .graphicsLayer {
             scaleX = 1f + .035f * press
             scaleY = 1f + .07f * press
-            translationX = finger?.let { (it.x - size.width / 2) * .025f } ?: 0f
+            translationX = finger?.takeIf { !fixed }?.let { (it.x - size.width / 2) * .025f } ?: 0f
         }) {
         val w = constraints.maxWidth.toFloat()
         val cell = w / icons.size
@@ -56,10 +57,10 @@ fun Dock(tab: Int, top: Boolean, select: (Int) -> Unit, move: (Boolean) -> Unit,
                         p = change.position
                         dy = p.y - down.position.y
                         finger = p; last = p
-                        lift = dy * if (abs(dy) > size.height) .6f else .08f
+                        lift = if (fixed) 0f else dy * if (abs(dy) > size.height) .6f else .08f
                         change.consume()
                     }
-                    if (abs(dy) > size.height * 2) move(!isTop)
+                    if (!fixed && abs(dy) > size.height * 2) move(!isTop)
                     else pick((p.x / cell).toInt().coerceIn(0, 4))
                     finger = null; lift = 0f
                 }

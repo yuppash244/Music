@@ -37,38 +37,54 @@ import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
 import kotlin.math.*
 
+val callPattern = Regex("call[ _-]*rec|phone[ _-]*record|record(ing)?s?/call", RegexOption.IGNORE_CASE)
+
 fun scan(c: Context): List<Song> = runCatching {
     val out = mutableListOf<Song>()
+    val tags = c.getSharedPreferences("tags", Context.MODE_PRIVATE)
     val base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-    c.contentResolver.query(base, arrayOf("_id", "title", "artist", "album"), "is_music != 0", null, "title COLLATE NOCASE")?.use {
-        while (it.moveToNext()) out += Song(ContentUris.withAppendedId(base, it.getLong(0)), it.getString(1) ?: "Unknown", it.getString(2) ?: "Unknown artist", it.getString(3) ?: "Unknown album")
+    c.contentResolver.query(base, arrayOf("_id", "title", "artist", "album", "_data", "is_music"), null, null, "title COLLATE NOCASE")?.use {
+        while (it.moveToNext()) {
+            val id = it.getLong(0)
+            val call = callPattern.containsMatchIn("${it.getString(4)} ${it.getString(3)}")
+            if (call || it.getInt(5) != 0) out += Song(ContentUris.withAppendedId(base, id),
+                tags.getString("t$id", null) ?: it.getString(1) ?: "Unknown",
+                tags.getString("a$id", null) ?: it.getString(2) ?: "Unknown artist",
+                it.getString(3) ?: "Unknown album", call)
+        }
     }
-    out
+    out.sortedBy { it.call }
 }.getOrDefault(emptyList())
+
+private val covers = android.util.LruCache<String, ImageBitmap>(48)
+private val noCover = java.util.Collections.synchronizedSet(HashSet<String>())
 
 @Composable
 fun art(uri: Uri?): ImageBitmap? {
     val c = LocalContext.current
-    return produceState<ImageBitmap?>(null, uri, Extras.version) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val own = Extras.file(c, uri!!, "art")
-                if (own.exists()) BitmapFactory.decodeFile(own.path, BitmapFactory.Options().apply {
-                    inJustDecodeBounds = true
-                    BitmapFactory.decodeFile(own.path, this)
-                    inSampleSize = maxOf(1, maxOf(outWidth, outHeight) / 800)
-                    inJustDecodeBounds = false
-                })?.let { return@runCatching it.asImageBitmap() }
-                val r = MediaMetadataRetriever()
-                try {
-                    r.setDataSource(c, uri!!)
-                    r.embeddedPicture?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-                        ?.let { Bitmap.createScaledBitmap(it, 480, 480, true).asImageBitmap() }
-                } finally { r.release() }
-            }.getOrNull()
+    val key = "$uri/${Extras.version}"
+    return produceState(covers.get(key), key) {
+        value = covers.get(key)
+        if (value == null && uri != null && key !in noCover) {
+            value = withContext(Dispatchers.IO) { loadCover(c, uri) }
+            value?.let { covers.put(key, it) } ?: noCover.add(key)
         }
     }.value
 }
+
+fun loadCover(c: Context, uri: Uri): ImageBitmap? = runCatching {
+    val own = Extras.file(c, uri, "art")
+    val bytes = if (own.exists()) own.readBytes() else MediaMetadataRetriever().let { r ->
+        try { r.setDataSource(c, uri); r.embeddedPicture } finally { r.release() }
+    }
+    bytes?.let {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(it, 0, it.size, o)
+        o.inSampleSize = maxOf(1, maxOf(o.outWidth, o.outHeight) / 360)
+        o.inJustDecodeBounds = false
+        BitmapFactory.decodeByteArray(it, 0, it.size, o)?.asImageBitmap()
+    }
+}.getOrNull()
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -130,7 +146,7 @@ fun App() {
                     0 -> Home(pad, allowed) { ask.launch(permission) }
                     1 -> Library(pad)
                     3 -> {
-                        val list = Player.songs.withIndex().filter { page == 1 || "${it.value.title} ${it.value.artist}".contains(query, true) }
+                        val list = Player.songs.withIndex().filter { !it.value.call && page == 3 && "${it.value.title} ${it.value.artist}".contains(query, true) }
                         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
                             item {
                                 Text(if (page == 1) "Library" else "Search", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
@@ -142,16 +158,7 @@ fun App() {
                                 if (!allowed) Button({ ask.launch(permission) }) { Text("Allow access to your music") }
                                 else if (Player.songs.isEmpty()) Text("No music files found on this phone", color = Color.White)
                             }
-                            items(list) { (i, s) ->
-                                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { Player.queue = emptyList(); Player.play(c, i) }.padding(vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically) {
-                                    Cover(s.uri, Modifier.size(52.dp), 12)
-                                    Column(Modifier.padding(start = 14.dp)) {
-                                        Text(s.title, color = if (i == Player.index) accent else Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                                        Text(s.artist, color = Color(0xAAFFFFFF), maxLines = 1, fontSize = 13.sp)
-                                    }
-                                }
-                            }
+                            items(list) { (i, _) -> SongRow(i, Player.music()) }
                         }
                     }
                     2 -> Effects(pad)

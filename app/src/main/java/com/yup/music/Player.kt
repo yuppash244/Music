@@ -12,7 +12,7 @@ import java.nio.ByteBuffer
 import kotlin.math.*
 
 val EFFECTS = listOf("Electronic tube", "3D rotate", "Tone low", "Surround sound", "Magic sound", "Live treble")
-data class Song(val uri: Uri, val title: String, val artist: String, val album: String = "")
+data class Song(val uri: Uri, val title: String, val artist: String, val album: String = "", val call: Boolean = false)
 
 // The effects are computed here on the samples, so they do not depend on the phone's audio effects
 class Dsp : AudioProcessor {
@@ -128,6 +128,8 @@ object Player {
         return p
     }
 
+    fun music() = songs.indices.filter { !songs[it].call }
+
     private var link: Any? = null
 
     fun ensure(c: Context): ExoPlayer = exo ?: create(c.applicationContext).also { exo = it }
@@ -156,7 +158,7 @@ object Player {
         if (link == null) link = androidx.media3.session.MediaController.Builder(app,
             androidx.media3.session.SessionToken(app, android.content.ComponentName(app, PlaybackService::class.java))).buildAsync()
         index = i.mod(songs.size)
-        val q = queue.ifEmpty { songs.indices.toList() }.filter { it in songs.indices }.let { if (index in it) it else songs.indices.toList() }
+        val q = queue.ifEmpty { music() }.filter { it in songs.indices }.let { if (index in it) it else songs.indices.filter { n -> songs[n].call == songs[index].call } }
         apply()
         p.setMediaItems(q.map { item(app, it) }, q.indexOf(index), 0L)
         p.prepare()

@@ -1,6 +1,8 @@
 package com.yup.music
 
-import android.graphics.Bitmap
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.CompositingStrategy
+import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -17,32 +19,25 @@ import kotlinx.coroutines.*
 import kotlin.math.*
 
 object Glass {
-    var image by mutableStateOf<ImageBitmap?>(null)
-    var size = IntSize.Zero
+    var layer by mutableStateOf<GraphicsLayer?>(null)
     var tint by mutableStateOf(.35f)
 }
 
-// Records the screen behind the glass and keeps a small soft copy of it
 fun Modifier.backdrop(): Modifier = composed {
-    val layer = rememberGraphicsLayer()
-    LaunchedEffect(layer) {
-        while (true) {
-            runCatching {
-                val full = layer.toImageBitmap()
-                val small = withContext(Dispatchers.Default) {
-                    var b = full.asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, false)
-                    repeat(2 + (Glass.tint * 2).roundToInt()) { b = Bitmap.createScaledBitmap(b, max(1, b.width / 2), max(1, b.height / 2), true) }
-                    b.asImageBitmap()
-                }
-                Glass.size = IntSize(full.width, full.height)
-                Glass.image = small
-            }
-            delay(120)
-        }
+    val content = rememberGraphicsLayer()
+    val small = rememberGraphicsLayer()
+    DisposableEffect(small) {
+        small.compositingStrategy = CompositingStrategy.Offscreen
+        Glass.layer = small
+        onDispose { Glass.layer = null }
     }
     drawWithContent {
-        layer.record { this@drawWithContent.drawContent() }
-        drawLayer(layer)
+        content.record { this@drawWithContent.drawContent() }
+        val f = 4f + Glass.tint * 6f
+        small.record(size = IntSize(ceil(size.width / f).toInt(), ceil(size.height / f).toInt())) {
+            scale(1f / f, Offset.Zero) { drawLayer(content) }
+        }
+        drawLayer(content)
     }
 }
 
@@ -53,10 +48,9 @@ fun Modifier.liquid(r: Int, zoom: Float = 1f): Modifier = composed {
     onGloballyPositioned { at = it.positionInRoot() }
         .clip(shape)
         .drawBehind {
-            Glass.image?.let {
-                scale(zoom) {
-                    drawImage(it, dstOffset = IntOffset(-at.x.roundToInt(), -at.y.roundToInt()), dstSize = Glass.size, filterQuality = FilterQuality.Low)
-                }
+            Glass.layer?.let {
+                val f = 4f + Glass.tint * 6f
+                scale(zoom) { translate(-at.x, -at.y) { scale(f, Offset.Zero) { drawLayer(it) } } }
             }
             drawRect(Color(0xFF1C1C1E).copy(alpha = Glass.tint * .8f))
             drawRect(Brush.verticalGradient(listOf(Color(0x30FFFFFF), Color(0x05FFFFFF), Color(0x18FFFFFF))))

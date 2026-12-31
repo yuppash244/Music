@@ -44,6 +44,7 @@ fun Now() {
     LaunchedEffect(Unit) { while (true) { pos = Player.position; delay(250) } }
     val song = Player.songs.getOrNull(Player.index) ?: return
     var showLyrics by remember { mutableStateOf(false) }
+    var names by remember { mutableStateOf(false) }
     var artOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<String?>(null) }
     val text = remember(song.uri, Extras.version) { Extras.file(c, song.uri, "lyrics").takeIf { it.exists() }?.readText() ?: "" }
@@ -92,14 +93,16 @@ fun Now() {
                 }
                 IconButton({ Player.step(c, 1) }) { Icon(Icons.Rounded.SkipNext, "Next", Modifier.size(44.dp), Color.White) }
             }
-            Row(Modifier.fillMaxWidth().liquid(24).padding(horizontal = 8.dp), Arrangement.SpaceEvenly) {
+            Row(Modifier.fillMaxWidth().glass(24).padding(horizontal = 8.dp), Arrangement.SpaceEvenly) {
                 TextButton({ showLyrics = !showLyrics }) { Text(if (showLyrics) "Cover" else "Lyrics", color = Color.White) }
-                TextButton({ editing = text }) { Text("Edit lyrics", color = Color.White) }
+                TextButton({ names = true }) { Text("Names", color = Color.White) }
+                TextButton({ editing = text }) { Text("Edit", color = Color.White) }
                 TextButton({ artOpen = true }) { Text("Artwork", color = Color.White) }
                 TextButton({ Extras.file(c, song.uri, "art").delete(); Extras.version++ }) { Text("Reset", color = Color.White) }
             }
         }
     }
+    if (names) EditDialog(Player.index) { names = false }
     if (artOpen) ArtDialog(song, { pick.launch("image/*") }) { artOpen = false }
     editing?.let { draft ->
         AlertDialog({ editing = null },

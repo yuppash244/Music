@@ -43,6 +43,8 @@ fun SongRow(i: Int, queue: List<Int>) {
     val c = LocalContext.current
     val s = Player.songs[i]
     val active = i == Player.index
+    var editing by remember { mutableStateOf(false) }
+    if (editing) EditDialog(i) { editing = false }
     Row(Modifier.fillMaxWidth().press { Player.queue = queue; Player.play(c, i) }
         .then(if (active) Modifier.glass(20, .16f) else Modifier).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Cover(s.uri, Modifier.size(54.dp), 14)
@@ -51,6 +53,7 @@ fun SongRow(i: Int, queue: List<Int>) {
             Text(s.artist, color = Color(0x99FFFFFF), fontSize = 13.sp, maxLines = 1)
         }
         if (active) Icon(Icons.Rounded.GraphicEq, "Playing", tint = MaterialTheme.colorScheme.primary)
+        IconButton({ editing = true }) { Icon(Icons.Rounded.Edit, "Edit names", Modifier.size(18.dp), Color(0x99FFFFFF)) }
     }
 }
 
@@ -58,7 +61,7 @@ fun SongRow(i: Int, queue: List<Int>) {
 fun Home(pad: PaddingValues, allowed: Boolean, ask: () -> Unit) {
     val c = LocalContext.current
     val a = MaterialTheme.colorScheme.primary
-    val all = Player.songs.indices.toList()
+    val all = Player.music()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item { Header("Music") }
         item {
@@ -83,7 +86,8 @@ fun Library(pad: PaddingValues) {
     var mode by remember { mutableStateOf("Albums") }
     var open by remember { mutableStateOf<String?>(null) }
     BackHandler(open != null) { open = null }
-    val songs = Player.songs
+    val songs = Player.songs.filter { !it.call }
+    val calls = Player.songs.indices.filter { Player.songs[it].call }
     fun key(s: Song) = if (mode == "Albums") s.album else s.artist
     AnimatedContent(open, label = "lib", transitionSpec = { (fadeIn(tween(300)) + scaleIn(initialScale = .92f)) togetherWith fadeOut(tween(120)) }) { group ->
         if (group != null) {
@@ -98,13 +102,16 @@ fun Library(pad: PaddingValues) {
                 Column {
                     Header("Library")
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        listOf("Albums", "Artists").forEach {
+                        listOf("Albums", "Artists", "Calls").forEach {
                             Text(it, Modifier.press { mode = it }.glass(20, if (mode == it) .3f else .08f).padding(horizontal = 20.dp, vertical = 10.dp), Color.White)
                         }
                     }
                 }
             }
-            items(songs.groupBy { key(it) }.toList()) { (name, list) ->
+            if (mode == "Calls") {
+                item(span = { GridItemSpan(2) }) { Text(if (calls.isEmpty()) "No call recordings found" else "Call recordings", color = Color.White) }
+                items(calls, span = { GridItemSpan(2) }) { SongRow(it, calls) }
+            } else items(songs.groupBy { key(it) }.toList()) { (name, list) ->
                 Column(Modifier.press { open = name }.glass(24, .08f).padding(10.dp)) {
                     Cover(list[0].uri, Modifier.fillMaxWidth().aspectRatio(1f), if (mode == "Artists") 100 else 16)
                     Text(name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(top = 8.dp))
@@ -191,4 +198,25 @@ fun ArtDialog(song: Song, fromPhone: () -> Unit, close: () -> Unit) {
             }
         }) { Text("Search") }
     }, dismissButton = { TextButton({ close(); fromPhone() }) { Text("From phone") } })
+}
+
+@Composable
+fun EditDialog(i: Int, close: () -> Unit) {
+    val c = LocalContext.current
+    val song = Player.songs.getOrNull(i) ?: return
+    var title by remember { mutableStateOf(song.title) }
+    var artist by remember { mutableStateOf(song.artist) }
+    AlertDialog(close, title = { Text("Edit song") }, text = {
+        Column {
+            OutlinedTextField(title, { title = it }, label = { Text("Song name") }, singleLine = true)
+            OutlinedTextField(artist, { artist = it }, label = { Text("Artist") }, singleLine = true)
+        }
+    }, confirmButton = {
+        TextButton({
+            val id = song.uri.lastPathSegment
+            c.getSharedPreferences("tags", Context.MODE_PRIVATE).edit().putString("t$id", title).putString("a$id", artist).apply()
+            Player.songs = Player.songs.map { if (it.uri == song.uri) it.copy(title = title, artist = artist) else it }
+            close()
+        }) { Text("Save") }
+    }, dismissButton = { TextButton(close) { Text("Cancel") } })
 }

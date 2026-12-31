@@ -8,6 +8,9 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material.icons.Icons
@@ -27,6 +30,7 @@ import java.io.File
 
 object Extras {
     var version by mutableStateOf(0)
+    var words by mutableStateOf(0)
     fun file(c: Context, u: Uri, type: String) = File(c.filesDir, "$type-${u.lastPathSegment}")
 }
 
@@ -41,13 +45,24 @@ fun lyricLines(text: String): List<Pair<Int?, String>> = text.lines().map { line
 fun Now() {
     val c = LocalContext.current
     var pos by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { pos = Player.position; delay(250) } }
+    LaunchedEffect(Unit) { while (true) { pos = Player.position; delay(100) } }
     val song = Player.songs.getOrNull(Player.index) ?: return
     var showLyrics by remember { mutableStateOf(false) }
     var names by remember { mutableStateOf(false) }
     var artOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<String?>(null) }
-    val text = remember(song.uri, Extras.version) { Extras.file(c, song.uri, "lyrics").takeIf { it.exists() }?.readText() ?: "" }
+    val text = remember(song.uri, Extras.version, Extras.words) { Extras.file(c, song.uri, "lyrics").takeIf { it.exists() }?.readText() ?: "" }
+    var status by remember(song.uri) { mutableStateOf("") }
+    LaunchedEffect(song.uri, song.title, song.artist) {
+        val file = Extras.file(c, song.uri, "lyrics")
+        if (file.exists()) return@LaunchedEffect
+        status = "Finding lyrics…"
+        while (Player.duration == 0) delay(200)
+        val seconds = Player.duration / 1000
+        withContext(Dispatchers.IO) { runCatching { findLyrics(song.title, song.artist, seconds) } }
+            .onSuccess { if (it != null) { file.writeText(it); Extras.words++ } else status = "No lyrics found for this song" }
+            .onFailure { status = "Couldn’t get lyrics. Check your internet." }
+    }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
         if (u != null) runCatching {
             c.contentResolver.openInputStream(u)!!.use { i -> Extras.file(c, song.uri, "art").outputStream().use { i.copyTo(it) } }
@@ -59,10 +74,14 @@ fun Now() {
 
     Box(Modifier.fillMaxSize().background(Looks.current(c).brush)) {
         if (bg != null) Image(bg, null, Modifier.fillMaxSize().alpha(.25f), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-        Column(Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 90.dp, bottom = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 90.dp, bottom = 36.dp).pointerInput(Unit) {
+            var total = 0f
+            detectVerticalDragGestures(onDragStart = { total = 0f },
+                onDragEnd = { if (total < -100) showLyrics = true else if (total > 100) showLyrics = false }) { _, d -> total += d }
+        }, horizontalAlignment = Alignment.CenterHorizontally) {
             AnimatedContent(showLyrics, Modifier.weight(1f).fillMaxWidth(), label = "view",
                 transitionSpec = { (fadeIn(tween(350)) + scaleIn(initialScale = .9f)) togetherWith fadeOut(tween(150)) }) { lyrics ->
-                if (lyrics) Lyrics(text, pos) else {
+                if (lyrics) LyricsView(text, pos, status) else {
                     var swipe by remember { mutableStateOf(0f) }
                     Box(Modifier.fillMaxSize().pointerInput(Unit) {
                         detectHorizontalDragGestures(onDragEnd = {
@@ -107,25 +126,8 @@ fun Now() {
         AlertDialog({ editing = null },
             title = { Text("Lyrics") },
             text = { OutlinedTextField(draft, { editing = it }, Modifier.height(300.dp), placeholder = { Text("Paste lyrics. Lines like [01:23.00] follow the song.") }) },
-            confirmButton = { TextButton({ Extras.file(c, song.uri, "lyrics").writeText(draft); Extras.version++; editing = null; showLyrics = true }) { Text("Save") } },
+            confirmButton = { TextButton({ Extras.file(c, song.uri, "lyrics").let { f -> if (draft.isBlank()) f.delete() else f.writeText(draft) }; Extras.words++; editing = null; showLyrics = true }) { Text("Save") } },
             dismissButton = { TextButton({ editing = null }) { Text("Cancel") } })
-    }
-}
-
-@Composable
-fun Lyrics(text: String, pos: Int) {
-    val lines = remember(text) { lyricLines(text) }
-    val current = lines.indexOfLast { it.first != null && it.first!! <= pos }
-    val state = rememberLazyListState()
-    LaunchedEffect(current) { if (current >= 0) state.animateScrollToItem((current - 2).coerceAtLeast(0)) }
-    if (text.isBlank()) Box(Modifier.fillMaxSize(), Alignment.Center) { Text("No lyrics yet. Tap Edit lyrics.", color = Color(0xAAFFFFFF)) }
-    else LazyColumn(Modifier.fillMaxSize(), state) {
-        itemsIndexed(lines) { i, line ->
-            val active = i == current
-            val a by animateFloatAsState(if (active || line.first == null) 1f else .35f, label = "a")
-            Text(line.second, Modifier.fillMaxWidth().clickable(enabled = line.first != null) { Player.seek(line.first!!) }.padding(vertical = 8.dp).alpha(a).animateContentSize(),
-                color = Color.White, fontSize = if (active) 28.sp else 22.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
-        }
     }
 }
 

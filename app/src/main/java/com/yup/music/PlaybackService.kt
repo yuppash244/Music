@@ -93,11 +93,11 @@ class PlaybackService : MediaSessionService() {
             v.setOnClickPendingIntent(R.id.next, action("next", 3))
         }
         val length = player.duration.coerceAtLeast(1)
-        val frames = intArrayOf(R.id.f0, R.id.f1, R.id.f2, R.id.f3, R.id.f4, R.id.f5, R.id.f6, R.id.f7, R.id.f8, R.id.f9, R.id.f10, R.id.f11)
+        val frames = intArrayOf(R.id.f0, R.id.f1, R.id.f2, R.id.f3, R.id.f4, R.id.f5, R.id.f6, R.id.f7, R.id.f8, R.id.f9, R.id.f10, R.id.f11, R.id.f12, R.id.f13, R.id.f14, R.id.f15)
         val done = player.currentPosition.toFloat() / length
         frames.forEachIndexed { i, id -> big.setImageViewBitmap(id, wave(done, playing, i * 2 * PI.toFloat() / frames.size)) }
         for (v in listOf(small, big)) v.setInt(R.id.root, "setBackgroundResource", Looks.current(this).noti)
-        big.setTextViewText(R.id.time, "${time(player.currentPosition.toInt())} / ${time(length.toInt())}")
+        big.setChronometer(R.id.time, android.os.SystemClock.elapsedRealtime() - player.currentPosition, "%s / ${time(length.toInt())}", player.isPlaying)
         val builder = if (Build.VERSION.SDK_INT >= 26) {
             getSystemService(NotificationManager::class.java)
                 .createNotificationChannel(NotificationChannel("playback", "Playback", NotificationManager.IMPORTANCE_LOW))
@@ -113,7 +113,7 @@ class PlaybackService : MediaSessionService() {
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(me) else startService(me)
             startForeground(1001, n)
         } else getSystemService(NotificationManager::class.java).notify(1001, n)
-        if (player.isPlaying) handler.postDelayed(tick, 1000)
+        if (player.isPlaying) handler.postDelayed(tick, 5000)
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {

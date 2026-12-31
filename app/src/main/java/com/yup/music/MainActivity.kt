@@ -117,7 +117,8 @@ fun App() {
     remember { Glass.tint = prefs.getFloat("tint", .35f) }
     var locked by remember { mutableStateOf(prefs.getBoolean("locked", true)) }
     var query by remember { mutableStateOf("") }
-    val accent = Color.hsv(hue, .7f, 1f)
+    var swatch by remember { mutableStateOf(prefs.getInt("swatch", 0)) }
+    val accent = if (swatch != 0) Color(swatch) else Color.hsv(hue, .7f, 1f)
 
     val look = Looks.current(c)
     val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
@@ -174,7 +175,17 @@ fun App() {
                             }
                         }
                         Text("Accent color", color = accent, modifier = Modifier.padding(top = 20.dp))
-                        Slider(hue, { hue = it; prefs.edit().putFloat("blue", it).apply() }, valueRange = 0f..360f)
+                        listOf(0xFFFF3B5C, 0xFFFF6B35, 0xFFFFB020, 0xFFFFE14D, 0xFFA8E063, 0xFF1ED760, 0xFF00C9A7, 0xFF22D3EE, 0xFF3B9EFF,
+                            0xFF5B7CFA, 0xFF8B5CF6, 0xFFC45CFF, 0xFFFF5CC8, 0xFFFF8FA3, 0xFFC9A27E, 0xFF9CA3AF, 0xFFE5E7EB, 0xFFB91C4B).chunked(6).forEach { row ->
+                            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                row.forEach { v ->
+                                    val color = Color(v)
+                                    Box(Modifier.size(40.dp).press { swatch = color.toArgb(); prefs.edit().putInt("swatch", swatch).apply() }
+                                        .clip(CircleShape).background(color).border(if (accent == color) 3.dp else 0.dp, if (accent == color) Color.White else Color.Transparent, CircleShape))
+                                }
+                            }
+                        }
+                        Slider(hue, { hue = it; swatch = 0; prefs.edit().putInt("swatch", 0).apply(); prefs.edit().putFloat("blue", it).apply() }, valueRange = 0f..360f)
                         Text("Liquid Glass: clear to tinted", color = Color.White, modifier = Modifier.padding(top = 16.dp))
                         Slider(Glass.tint, { Glass.tint = it; prefs.edit().putFloat("tint", it).apply() })
                         Toggle("Lock dock in place", locked) { locked = it; prefs.edit().putBoolean("locked", it).apply() }

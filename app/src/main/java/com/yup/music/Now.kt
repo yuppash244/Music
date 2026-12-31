@@ -81,8 +81,7 @@ fun Now() {
                 Text(song.artist, color = Color(0xAAFFFFFF), maxLines = 1)
             }
             val d = Player.duration
-            Slider(if (d > 0) pos.toFloat() / d else 0f, { pos = (it * d).toInt(); Player.seek(pos) },
-                colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color(0x33FFFFFF)))
+            WaveBar(if (d > 0) pos.toFloat() / d else 0f, Player.playing) { pos = (it * d).toInt(); Player.seek(pos) }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                 Text(time(pos), color = Color(0x99FFFFFF), fontSize = 12.sp); Text(time(d), color = Color(0x99FFFFFF), fontSize = 12.sp)
             }

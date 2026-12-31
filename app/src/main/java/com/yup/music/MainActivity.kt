@@ -49,9 +49,16 @@ fun scan(c: Context): List<Song> = runCatching {
 @Composable
 fun art(uri: Uri?): ImageBitmap? {
     val c = LocalContext.current
-    return produceState<ImageBitmap?>(null, uri) {
+    return produceState<ImageBitmap?>(null, uri, Extras.version) {
         value = withContext(Dispatchers.IO) {
             runCatching {
+                val own = Extras.file(c, uri!!, "art")
+                if (own.exists()) BitmapFactory.decodeFile(own.path, BitmapFactory.Options().apply {
+                    inJustDecodeBounds = true
+                    BitmapFactory.decodeFile(own.path, this)
+                    inSampleSize = maxOf(1, maxOf(outWidth, outHeight) / 800)
+                    inJustDecodeBounds = false
+                })?.let { return@runCatching it.asImageBitmap() }
                 val r = MediaMetadataRetriever()
                 try {
                     r.setDataSource(c, uri!!)
@@ -168,7 +175,7 @@ fun App() {
                         Slider(hue, { hue = it; prefs.edit().putFloat("accent", it).apply() }, valueRange = 0f..360f)
                         Text("Liquid Glass: clear to tinted", color = Color.White, modifier = Modifier.padding(top = 16.dp))
                         Slider(Glass.tint, { Glass.tint = it; prefs.edit().putFloat("tint", it).apply() })
-                        Text("Hold the dock and drag it up or down to move it.", color = Color(0xAAFFFFFF))
+                        Text("Drag the dock far up or down to move it.", color = Color(0xAAFFFFFF))
                     }
                 }
             }
@@ -203,64 +210,6 @@ fun App() {
 fun Toggle(label: String, on: Boolean, set: (Boolean) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
     Text(label, Modifier.weight(1f), Color.White)
     Switch(on, set)
-}
-
-@Composable
-fun Dock(tab: Int, top: Boolean, select: (Int) -> Unit, move: (Boolean) -> Unit, modifier: Modifier) {
-    val icons = listOf(Icons.Rounded.Home, Icons.Rounded.LibraryMusic, Icons.Rounded.GraphicEq, Icons.Rounded.Search, Icons.Rounded.Palette)
-    var finger by remember { mutableStateOf<Float?>(null) }
-    var lift by remember { mutableStateOf(0f) }
-    BoxWithConstraints(modifier.fillMaxWidth().height(68.dp).offset { IntOffset(0, lift.toInt()) }) {
-        val w = constraints.maxWidth.toFloat()
-        val cell = w / icons.size
-        val x by animateFloatAsState(finger?.minus(cell / 2)?.coerceIn(0f, w - cell) ?: (tab * cell), spring(.7f, 400f), label = "lens")
-        val grow by animateFloatAsState(if (finger != null) 1.22f else 1f, spring(.5f, 500f), label = "grow")
-        val pick by rememberUpdatedState(select)
-        val isTop by rememberUpdatedState(top)
-        Box(Modifier.fillMaxSize().shadow(18.dp, CircleShape).liquid(34)
-            .pointerInput(w) { detectTapGestures { pick((it.x / cell).toInt().coerceIn(0, 4)) } }
-            .pointerInput(w) {
-                detectHorizontalDragGestures(onDragStart = { finger = it.x },
-                    onDragEnd = { finger?.let { pick((it / cell).toInt().coerceIn(0, 4)) }; finger = null },
-                    onDragCancel = { finger = null }) { p, _ -> finger = p.position.x }
-            }
-            .pointerInput(w) {
-                detectDragGesturesAfterLongPress(onDrag = { p, d -> p.consume(); lift += d.y },
-                    onDragEnd = { if (abs(lift) > 200f) move(!isTop); lift = 0f }, onDragCancel = { lift = 0f })
-            })
-        // the sliding glass lens
-        Box(Modifier.offset { IntOffset(x.toInt(), 0) }.width(maxWidth / 5).fillMaxHeight().padding(3.dp).scale(grow).liquid(32, 1.3f))
-        Row(Modifier.fillMaxSize()) {
-            icons.forEachIndexed { i, icon ->
-                val s by animateFloatAsState(if (i == tab) 1.15f else 1f, spring(.45f, 500f), label = "icon")
-                Box(Modifier.weight(1f).fillMaxHeight(), Alignment.Center) { Icon(icon, null, Modifier.size(30.dp).scale(s), Color.White) }
-            }
-        }
-    }
-}
-
-@Composable
-fun Now() {
-    val c = LocalContext.current
-    var pos by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { pos = Player.position; delay(300) } }
-    val song = Player.songs.getOrNull(Player.index)
-    val size by animateFloatAsState(if (Player.playing) 1f else .84f, spring(.55f, 200f), label = "cover")
-    Column(Modifier.fillMaxSize().padding(horizontal = 28.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-        Cover(song?.uri, Modifier.fillMaxWidth().aspectRatio(1f).scale(size).shadow(30.dp, RoundedCornerShape(32.dp)), 32)
-        Spacer(Modifier.height(28.dp))
-        Text(song?.title ?: "Nothing to play", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(song?.artist ?: "Add music to your phone", color = Color(0xAAFFFFFF), maxLines = 1)
-        val d = Player.duration
-        Slider(if (d > 0) pos.toFloat() / d else 0f, { pos = (it * d).toInt(); Player.seek(pos) })
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-            IconButton({ Player.play(c, Player.index - 1) }) { Icon(Icons.Rounded.SkipPrevious, "Previous", Modifier.size(44.dp), Color.White) }
-            Box(Modifier.size(78.dp).glass(40, .24f).clickable { Player.toggle(c) }, Alignment.Center) {
-                Icon(if (Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play or pause", Modifier.size(46.dp), Color.White)
-            }
-            IconButton({ Player.play(c, Player.index + 1) }) { Icon(Icons.Rounded.SkipNext, "Next", Modifier.size(44.dp), Color.White) }
-        }
-    }
 }
 
 @Composable

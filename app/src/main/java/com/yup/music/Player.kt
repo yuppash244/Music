@@ -1,94 +1,125 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 package com.yup.music
 
 import android.content.Context
-import android.media.MediaPlayer
-import android.media.audiofx.*
 import android.net.Uri
 import androidx.compose.runtime.*
+import androidx.media3.common.*
+import androidx.media3.common.audio.*
+import androidx.media3.exoplayer.*
+import androidx.media3.exoplayer.audio.*
+import java.nio.ByteBuffer
+import kotlin.math.*
 
 val EFFECTS = listOf("Electronic tube", "3D rotate", "Tone low", "Surround sound", "Magic sound", "Live treble")
-
 data class Song(val uri: Uri, val title: String, val artist: String)
 
+// The effects are computed here on the samples, so they do not depend on the phone's audio effects
+class Dsp : BaseAudioProcessor() {
+    @Volatile var fx = "Tone low"
+    @Volatile var boost = false
+    private val low = FloatArray(2)
+    private val echo = Array(2) { FloatArray(16384) }
+    private var n = 0
+    private var phase = 0.0
+
+    override fun onConfigure(f: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        if (f.encoding != C.ENCODING_PCM_16BIT || f.channelCount > 2) throw AudioProcessor.UnhandledAudioFormatException(f)
+        return f
+    }
+
+    override fun queueInput(input: ByteBuffer) {
+        val out = replaceOutputBuffer(input.remaining())
+        val ch = inputAudioFormat.channelCount
+        val rate = inputAudioFormat.sampleRate
+        fun coef(hz: Int) = (1 - exp(-2 * PI * hz / rate)).toFloat()
+        val mode = fx
+        val k = coef(if (mode == "Live treble") 3500 else 200)
+        val delay = (rate * if (mode == "Magic sound") 0.09 else 0.018).toInt().coerceAtMost(16000)
+        val x = FloatArray(2)
+        val y = FloatArray(2)
+        while (input.remaining() >= 2 * ch) {
+            x[0] = input.short / 32768f
+            x[1] = if (ch == 2) input.short / 32768f else x[0]
+            for (c in 0..1) {
+                low[c] += k * (x[c] - low[c])
+                val old = echo[c][(n - delay) and 16383]
+                val far = echo[c][(n - delay * 17 / 10) and 16383]
+                y[c] = when (mode) {
+                    "Electronic tube" -> tanh(2.5f * (x[c] + .4f * low[c])) * .75f
+                    "Tone low" -> (x[c] + 2f * low[c]) * .55f
+                    "Live treble" -> (x[c] + 1.8f * (x[c] - low[c])) * .65f
+                    "Magic sound" -> x[c] * .75f + old * .3f + far * .2f
+                    else -> x[c]
+                }
+                echo[c][n and 16383] = if (mode == "Magic sound") x[c] + old * .5f else x[c]
+            }
+            if (mode == "Surround sound") {
+                val mid = (x[0] + x[1]) / 2
+                val side = (x[0] - x[1])
+                y[0] = (mid + side + .4f * echo[1][(n - delay) and 16383]) * .75f
+                y[1] = (mid - side - .4f * echo[0][(n - delay) and 16383]) * .75f
+            }
+            if (mode == "3D rotate") {
+                phase = (phase + 2 * PI * .12 / rate) % (2 * PI)
+                val a = (sin(phase) + 1) * PI / 4
+                y[0] *= (cos(a) * 1.2).toFloat()
+                y[1] *= (sin(a) * 1.2).toFloat()
+            }
+            for (c in 0 until ch) {
+                val v = if (boost) tanh(y[c] * 2f) else y[c]
+                out.putShort((v.coerceIn(-1f, 1f) * 32767).toInt().toShort())
+            }
+            n++
+        }
+        out.flip()
+    }
+}
+
 object Player {
-    private var mp: MediaPlayer? = null
-    private var eq: Equalizer? = null
-    private var bass: BassBoost? = null
-    private var virt: Virtualizer? = null
-    private var loud: LoudnessEnhancer? = null
-    private var reverb: PresetReverb? = null
+    private var exo: ExoPlayer? = null
+    private val dsp = Dsp()
     var songs by mutableStateOf(listOf<Song>())
     var index by mutableStateOf(0)
     var playing by mutableStateOf(false)
     var effect by mutableStateOf("Tone low")
     var on by mutableStateOf(true)
     var boost by mutableStateOf(false)
-    var volume by mutableStateOf(0.8f)
+    var volume by mutableStateOf(1f)
 
-    val position get() = runCatching { mp?.currentPosition }.getOrNull() ?: 0
-    val duration get() = runCatching { mp?.duration }.getOrNull() ?: 0
-    fun seek(ms: Int) { mp?.seekTo(ms) }
+    val position get() = exo?.currentPosition?.toInt() ?: 0
+    val duration get() = exo?.duration?.coerceAtLeast(0)?.toInt() ?: 0
+    fun seek(ms: Int) { exo?.seekTo(ms.toLong()) }
+
+    private fun create(c: Context): ExoPlayer {
+        val factory = object : DefaultRenderersFactory(c) {
+            override fun buildAudioSink(context: Context, float: Boolean, params: Boolean): AudioSink =
+                DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf<AudioProcessor>(dsp)).build()
+        }
+        val p = ExoPlayer.Builder(c, factory).setHandleAudioBecomingNoisy(true).build()
+        p.setAudioAttributes(AudioAttributes.DEFAULT, true)
+        p.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+            override fun onPlaybackStateChanged(state: Int) { if (state == androidx.media3.common.Player.STATE_ENDED) play(c, index + 1) }
+        })
+        return p
+    }
 
     fun play(c: Context, i: Int) {
         if (songs.isEmpty()) return
-        release()
         index = (i + songs.size) % songs.size
-        val p = MediaPlayer()
-        runCatching {
-            p.setDataSource(c.applicationContext, songs[index].uri)
-            p.prepare()
-        }.onFailure { p.release(); return }
-        mp = p
-        val id = p.audioSessionId
-        eq = runCatching { Equalizer(0, id) }.getOrNull()
-        bass = runCatching { BassBoost(0, id) }.getOrNull()
-        virt = runCatching { Virtualizer(0, id) }.getOrNull()
-        loud = runCatching { LoudnessEnhancer(id) }.getOrNull()
-        reverb = runCatching { PresetReverb(0, 0) }.getOrNull()
-        p.setOnCompletionListener { play(c, index + 1) }
+        val p = exo ?: create(c.applicationContext).also { exo = it }
         apply()
-        p.start()
-        playing = true
+        p.setMediaItem(MediaItem.fromUri(songs[index].uri))
+        p.prepare()
+        p.play()
     }
 
     fun toggle(c: Context) {
-        val p = mp ?: return play(c, index)
-        if (p.isPlaying) p.pause() else p.start()
-        playing = p.isPlaying
+        val p = exo ?: return play(c, index)
+        if (p.isPlaying) p.pause() else p.play()
     }
 
-    fun apply() = runCatching {
-        val fx = if (on) effect else ""
-        eq?.let { e ->
-            val top = e.bandLevelRange[1]
-            for (b in 0 until e.numberOfBands) {
-                val hz = e.getCenterFreq(b.toShort()) / 1000
-                val gain = when (fx) {
-                    "Electronic tube" -> if (hz < 300) 0.35f else if (hz < 2000) 0.25f else -0.15f
-                    "Tone low" -> if (hz < 300) 0.6f else if (hz > 4000) -0.25f else 0f
-                    "Live treble" -> if (hz > 3000) 0.65f else if (hz > 1000) 0.3f else 0f
-                    else -> 0f
-                }
-                e.setBandLevel(b.toShort(), (top * gain).toInt().toShort())
-            }
-            e.enabled = true
-        }
-        bass?.let { it.setStrength(900); it.enabled = fx == "Tone low" }
-        virt?.let { it.setStrength(1000); it.enabled = fx == "Surround sound" }
-        loud?.let { it.setTargetGain(1200); it.enabled = boost }
-        reverb?.let {
-            it.preset = PresetReverb.PRESET_LARGEHALL
-            it.enabled = fx == "Magic sound"
-            mp?.attachAuxEffect(if (it.enabled) it.id else 0)
-            mp?.setAuxEffectSendLevel(if (it.enabled) 1f else 0f)
-        }
-        pan(0f)
-    }
-
-    fun pan(x: Float) { mp?.setVolume(volume * minOf(1f, 1f - x), volume * minOf(1f, 1f + x)) }
-
-    private fun release() {
-        listOf(eq, bass, virt, loud, reverb).forEach { it?.release() }
-        mp?.release(); mp = null; playing = false
-    }
+    fun apply() { dsp.fx = if (on) effect else ""; dsp.boost = boost; exo?.volume = volume }
+    fun pan(x: Float) { exo?.volume = volume }
 }

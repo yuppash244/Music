@@ -138,7 +138,7 @@ fun App() {
         Box(Modifier.fillMaxSize().background(Color(look.bottom))) {
             val pad = PaddingValues(20.dp, if (dockTop) 110.dp else 40.dp, 20.dp, if (dockTop) 100.dp else 180.dp)
             Box(Modifier.fillMaxSize().background(Color(look.bottom))
-                .background(look.brush) {
+                .background(look.brush)) {
             AnimatedContent(tab, transitionSpec = {
                 val dir = if (targetState > initialState) 1 else -1
                 (slideInHorizontally(spring(.85f, 300f)) { it / 4 * dir } + fadeIn()) togetherWith fadeOut(tween(120))

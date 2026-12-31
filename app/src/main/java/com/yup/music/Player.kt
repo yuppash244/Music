@@ -15,7 +15,13 @@ val EFFECTS = listOf("Electronic tube", "3D rotate", "Tone low", "Surround sound
 data class Song(val uri: Uri, val title: String, val artist: String)
 
 // The effects are computed here on the samples, so they do not depend on the phone's audio effects
-class Dsp : BaseAudioProcessor() {
+class Dsp : AudioProcessor {
+    private var next = AudioProcessor.AudioFormat.NOT_SET
+    private var inputAudioFormat = AudioProcessor.AudioFormat.NOT_SET
+    private var buffer: ByteBuffer = AudioProcessor.EMPTY_BUFFER
+    private var output: ByteBuffer = AudioProcessor.EMPTY_BUFFER
+    private var done = false
+
     @Volatile var fx = "Tone low"
     @Volatile var boost = false
     private val low = FloatArray(2)
@@ -23,9 +29,23 @@ class Dsp : BaseAudioProcessor() {
     private var n = 0
     private var phase = 0.0
 
-    override fun onConfigure(f: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+    override fun configure(f: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (f.encoding != C.ENCODING_PCM_16BIT || f.channelCount > 2) throw AudioProcessor.UnhandledAudioFormatException(f)
+        next = f
         return f
+    }
+
+    override fun isActive() = next != AudioProcessor.AudioFormat.NOT_SET
+    override fun queueEndOfStream() { done = true }
+    override fun getOutput(): ByteBuffer = output.also { output = AudioProcessor.EMPTY_BUFFER }
+    override fun isEnded() = done && output === AudioProcessor.EMPTY_BUFFER
+    override fun flush() { output = AudioProcessor.EMPTY_BUFFER; done = false; inputAudioFormat = next }
+    override fun reset() { flush(); next = AudioProcessor.AudioFormat.NOT_SET; inputAudioFormat = next; buffer = AudioProcessor.EMPTY_BUFFER }
+
+    private fun replaceOutputBuffer(size: Int): ByteBuffer {
+        if (buffer.capacity() < size) buffer = ByteBuffer.allocateDirect(size).order(java.nio.ByteOrder.nativeOrder()) else buffer.clear()
+        output = buffer
+        return buffer
     }
 
     override fun queueInput(input: ByteBuffer) {

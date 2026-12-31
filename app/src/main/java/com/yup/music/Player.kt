@@ -121,24 +121,52 @@ object Player {
         p.setAudioAttributes(AudioAttributes.DEFAULT, true)
         p.addListener(object : androidx.media3.common.Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
-            override fun onPlaybackStateChanged(state: Int) { if (state == androidx.media3.common.Player.STATE_ENDED) step(c, 1) }
+            override fun onMediaItemTransition(item: MediaItem?, reason: Int) { item?.mediaId?.toIntOrNull()?.let { index = it } }
         })
+        p.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ALL
+        p.setWakeMode(C.WAKE_MODE_LOCAL)
         return p
+    }
+
+    private var link: Any? = null
+
+    fun ensure(c: Context): ExoPlayer = exo ?: create(c.applicationContext).also { exo = it }
+
+    private fun item(c: Context, i: Int): MediaItem {
+        val song = songs[i]
+        val info = MediaMetadata.Builder().setTitle(song.title).setArtist(song.artist).setAlbumTitle(song.album)
+        val own = Extras.file(c, song.uri, "art")
+        if (own.exists()) runCatching {
+            val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(own.path, o)
+            o.inSampleSize = maxOf(1, maxOf(o.outWidth, o.outHeight) / 400)
+            o.inJustDecodeBounds = false
+            val bytes = java.io.ByteArrayOutputStream()
+            android.graphics.BitmapFactory.decodeFile(own.path, o).compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, bytes)
+            info.setArtworkData(bytes.toByteArray(), MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+        }
+        return MediaItem.Builder().setUri(song.uri).setMediaId(i.toString()).setMediaMetadata(info.build()).build()
     }
 
     fun play(c: Context, i: Int) {
         if (songs.isEmpty()) return
-        index = (i + songs.size) % songs.size
-        val p = exo ?: create(c.applicationContext).also { exo = it }
+        val app = c.applicationContext
+        val p = ensure(app)
+        // connecting a controller starts the service that shows the notification
+        if (link == null) link = androidx.media3.session.MediaController.Builder(app,
+            androidx.media3.session.SessionToken(app, android.content.ComponentName(app, PlaybackService::class.java))).buildAsync()
+        index = i.mod(songs.size)
+        val q = queue.ifEmpty { songs.indices.toList() }.filter { it in songs.indices }.let { if (index in it) it else songs.indices.toList() }
         apply()
-        p.setMediaItem(MediaItem.fromUri(songs[index].uri))
+        p.setMediaItems(q.map { item(app, it) }, q.indexOf(index), 0L)
         p.prepare()
         p.play()
     }
 
     fun step(c: Context, d: Int) {
-        val q = queue.ifEmpty { songs.indices.toList() }
-        if (q.isNotEmpty()) play(c, q[(q.indexOf(index) + d).mod(q.size)])
+        val p = exo ?: return play(c, index)
+        if (d > 0) p.seekToNextMediaItem() else p.seekToPreviousMediaItem()
+        p.play()
     }
 
     fun toggle(c: Context) {

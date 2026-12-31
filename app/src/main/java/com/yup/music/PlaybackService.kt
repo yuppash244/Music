@@ -26,7 +26,6 @@ class PlaybackService : MediaSessionService() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val tick = Runnable { session?.let { post(it, false) } }
-    private var phase = 0f
     private var coverKey = ""
     private var cover: Bitmap? = null
 
@@ -48,20 +47,30 @@ class PlaybackService : MediaSessionService() {
     private fun action(name: String, code: Int) =
         PendingIntent.getService(this, code, Intent(this, PlaybackService::class.java).setAction(name), PendingIntent.FLAG_IMMUTABLE)
 
-    private fun wave(done: Float, playing: Boolean): Bitmap {
-        val b = Bitmap.createBitmap(600, 44, Bitmap.Config.ARGB_8888)
+    // one frame of the flowing wave; the notification plays the frames by itself
+    private fun wave(done: Float, playing: Boolean, phase: Float): Bitmap {
+        val b = Bitmap.createBitmap(360, 30, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 7f; strokeCap = Paint.Cap.ROUND }
-        val end = 10f + 580f * done.coerceIn(0f, 1f)
-        fun y(x: Float) = 22f + (if (playing) 9f else 0f) * sin(x / 11f - phase)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 4.5f; strokeCap = Paint.Cap.ROUND }
+        val end = 7f + 346f * done.coerceIn(0f, 1f)
+        fun y(x: Float) = 15f + (if (playing) 6f else 0f) * sin(x / 7f - phase)
         paint.color = 0x55FFFFFF
-        c.drawLine(end, 22f, 590f, 22f, paint)
+        c.drawLine(end, 15f, 353f, 15f, paint)
         paint.color = Color.WHITE
-        val path = Path().apply { moveTo(10f, y(10f)); var x = 13f; while (x < end) { lineTo(x, y(x)); x += 3f } }
+        val path = Path().apply { moveTo(7f, y(7f)); var x = 9f; while (x < end) { lineTo(x, y(x)); x += 2f } }
         c.drawPath(path, paint)
         paint.style = Paint.Style.FILL
-        c.drawCircle(end, y(end), 10f, paint)
+        c.drawCircle(end, y(end), 7f, paint)
         return b
+    }
+
+    private fun round(src: Bitmap): Bitmap {
+        val out = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = BitmapShader(Bitmap.createScaledBitmap(src, 200, 200, true), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        }
+        Canvas(out).drawRoundRect(0f, 0f, 200f, 200f, 30f, 30f, paint)
+        return out
     }
 
     private fun post(session: MediaSession, foreground: Boolean) {
@@ -71,7 +80,7 @@ class PlaybackService : MediaSessionService() {
         if (player.mediaItemCount == 0) return
         val playing = player.playWhenReady
         val key = "${song.uri}/${Extras.version}"
-        if (key != coverKey) { coverKey = key; cover = loadCover(this, song.uri)?.asAndroidBitmap() }
+        if (key != coverKey) { coverKey = key; cover = loadCover(this, song.uri)?.asAndroidBitmap()?.let(::round) }
         val small = RemoteViews(packageName, R.layout.noti_small)
         val big = RemoteViews(packageName, R.layout.noti_big)
         for (v in listOf(small, big)) {
@@ -84,8 +93,10 @@ class PlaybackService : MediaSessionService() {
             v.setOnClickPendingIntent(R.id.next, action("next", 3))
         }
         val length = player.duration.coerceAtLeast(1)
-        phase += 1.4f
-        big.setImageViewBitmap(R.id.wave, wave(player.currentPosition.toFloat() / length, playing))
+        val frames = intArrayOf(R.id.f0, R.id.f1, R.id.f2, R.id.f3, R.id.f4, R.id.f5, R.id.f6, R.id.f7, R.id.f8, R.id.f9, R.id.f10, R.id.f11)
+        val done = player.currentPosition.toFloat() / length
+        frames.forEachIndexed { i, id -> big.setImageViewBitmap(id, wave(done, playing, i * 2 * PI.toFloat() / frames.size)) }
+        for (v in listOf(small, big)) v.setInt(R.id.root, "setBackgroundResource", Looks.current(this).noti)
         big.setTextViewText(R.id.time, "${time(player.currentPosition.toInt())} / ${time(length.toInt())}")
         val builder = if (Build.VERSION.SDK_INT >= 26) {
             getSystemService(NotificationManager::class.java)
@@ -102,7 +113,7 @@ class PlaybackService : MediaSessionService() {
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(me) else startService(me)
             startForeground(1001, n)
         } else getSystemService(NotificationManager::class.java).notify(1001, n)
-        if (player.isPlaying) handler.postDelayed(tick, 700)
+        if (player.isPlaying) handler.postDelayed(tick, 1000)
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {

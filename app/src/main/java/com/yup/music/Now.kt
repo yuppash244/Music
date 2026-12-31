@@ -57,7 +57,7 @@ fun Now() {
     val size by animateFloatAsState(if (Player.playing) 1f else .82f, spring(.5f, 180f), label = "cover")
     val bg = art(song.uri)
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF080A1C))) {
+    Box(Modifier.fillMaxSize().background(Looks.current(c).brush)) {
         if (bg != null) Image(bg, null, Modifier.fillMaxSize().alpha(.25f), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         Column(Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 90.dp, bottom = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             AnimatedContent(showLyrics, Modifier.weight(1f).fillMaxWidth(), label = "view",
@@ -92,12 +92,12 @@ fun Now() {
                 }
                 IconButton({ Player.step(c, 1) }) { Icon(Icons.Rounded.SkipNext, "Next", Modifier.size(44.dp), Color.White) }
             }
-            Row(Modifier.fillMaxWidth().glass(24).padding(horizontal = 8.dp), Arrangement.SpaceEvenly) {
-                TextButton({ showLyrics = !showLyrics }) { Text(if (showLyrics) "Cover" else "Lyrics", color = Color.White) }
-                TextButton({ names = true }) { Text("Names", color = Color.White) }
-                TextButton({ editing = text }) { Text("Edit", color = Color.White) }
-                TextButton({ artOpen = true }) { Text("Artwork", color = Color.White) }
-                TextButton({ Extras.file(c, song.uri, "art").delete(); Extras.version++ }) { Text("Reset", color = Color.White) }
+            Row(Modifier.fillMaxWidth().glass(24).padding(vertical = 4.dp)) {
+                Action(Icons.Rounded.Notes, if (showLyrics) "Cover" else "Lyrics") { showLyrics = !showLyrics }
+                Action(Icons.Rounded.Edit, "Names") { names = true }
+                Action(Icons.Rounded.EditNote, "Write") { editing = text }
+                Action(Icons.Rounded.Image, "Artwork") { artOpen = true }
+                Action(Icons.Rounded.Refresh, "Reset") { Extras.file(c, song.uri, "art").delete(); Extras.version++ }
             }
         }
     }
@@ -126,5 +126,13 @@ fun Lyrics(text: String, pos: Int) {
             Text(line.second, Modifier.fillMaxWidth().clickable(enabled = line.first != null) { Player.seek(line.first!!) }.padding(vertical = 8.dp).alpha(a).animateContentSize(),
                 color = Color.White, fontSize = if (active) 28.sp else 22.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
         }
+    }
+}
+
+@Composable
+fun RowScope.Action(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, click: () -> Unit) {
+    Column(Modifier.weight(1f).press(click).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(icon, null, Modifier.size(22.dp), Color.White)
+        Text(label, color = Color.White, fontSize = 11.sp, maxLines = 1)
     }
 }

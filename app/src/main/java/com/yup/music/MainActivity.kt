@@ -119,6 +119,7 @@ fun App() {
     var query by remember { mutableStateOf("") }
     val accent = Color.hsv(hue, .7f, 1f)
 
+    val look = Looks.current(c)
     val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
     var allowed by remember { mutableStateOf(c.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
@@ -134,10 +135,10 @@ fun App() {
     BackHandler(open) { open = false }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = accent, onSurface = Color.White)) {
-        Box(Modifier.fillMaxSize().background(Color(0xFF080A1C))) {
+        Box(Modifier.fillMaxSize().background(Color(look.bottom))) {
             val pad = PaddingValues(20.dp, if (dockTop) 110.dp else 40.dp, 20.dp, if (dockTop) 100.dp else 180.dp)
-            Box(Modifier.fillMaxSize().backdrop().background(Color(0xFF080A1C))
-                .background(Brush.verticalGradient(0f to accent.copy(alpha = .4f), .5f to Color.Transparent, 1f to Color(0x669B5CFF)))) {
+            Box(Modifier.fillMaxSize().background(Color(look.bottom))
+                .background(look.brush) {
             AnimatedContent(tab, transitionSpec = {
                 val dir = if (targetState > initialState) 1 else -1
                 (slideInHorizontally(spring(.85f, 300f)) { it / 4 * dir } + fadeIn()) togetherWith fadeOut(tween(120))
@@ -164,6 +165,14 @@ fun App() {
                     2 -> Effects(pad)
                     else -> Column(Modifier.fillMaxSize().padding(pad)) {
                         Text("Theme", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                        LazyRow(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            itemsIndexed(LOOKS) { i, l ->
+                                Box(Modifier.press { Looks.set(c, i) }.clip(RoundedCornerShape(18.dp)).background(l.brush)
+                                    .border(if (l == look) 3.dp else 1.dp, Color(0x99FFFFFF), RoundedCornerShape(18.dp)).padding(horizontal = 18.dp, vertical = 24.dp)) {
+                                    Text(l.name, color = Color.White)
+                                }
+                            }
+                        }
                         Text("Accent color", color = accent, modifier = Modifier.padding(top = 20.dp))
                         Slider(hue, { hue = it; prefs.edit().putFloat("blue", it).apply() }, valueRange = 0f..360f)
                         Text("Liquid Glass: clear to tinted", color = Color.White, modifier = Modifier.padding(top = 16.dp))
@@ -187,8 +196,8 @@ fun App() {
             Dock(tab, dockTop, locked, { tab = it }, { dockTop = it; prefs.edit().putBoolean("top", it).apply() },
                 Modifier.align(if (dockTop) Alignment.TopCenter else Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 28.dp))
             AnimatedVisibility(open, enter = slideInVertically(spring(.85f, 300f)) { it }, exit = slideOutVertically { it }) {
-                Box(Modifier.fillMaxSize().background(Color(0xFF080A1C))
-                    .background(Brush.verticalGradient(listOf(accent.copy(alpha = .45f), Color.Transparent)))
+                Box(Modifier.fillMaxSize().background(Color(look.bottom))
+                    .background(look.brush)
                     .pointerInput(Unit) { detectTapGestures { } }) {
                     Now()
                     IconButton({ open = false }, Modifier.padding(top = 36.dp, start = 12.dp)) {

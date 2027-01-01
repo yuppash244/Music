@@ -1,5 +1,7 @@
 name: Build APK
-on: [push, workflow_dispatch]
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -11,10 +13,9 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.7" }
-      - uses: actions/cache@v4
-        with: { path: app/signing.jks, key: signing-key-v1 }
-      - name: Make signing key once
-        run: test -f app/signing.jks || keytool -genkeypair -keystore app/signing.jks -storepass musicapp -keypass musicapp -alias music -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Music"
+      - name: Restore the signing key
+        env: { SIGNING_KEY: "${{ secrets.SIGNING_KEY }}" }
+        run: test -n "$SIGNING_KEY" && echo "$SIGNING_KEY" | base64 -d > app/signing.jks
       - name: Build
         run: |
           set -o pipefail

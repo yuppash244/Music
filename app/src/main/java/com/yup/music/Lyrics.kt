@@ -49,10 +49,9 @@ fun findLyrics(title: String, artist: String, seconds: Int, version: Int = 0): S
 
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-fun LyricsView(text: String, position: Int, status: String, offset: Int, shift: (Int) -> Unit, another: () -> Unit) {
-    val pos = position - offset
+fun LyricsView(text: String, position: () -> Int, status: String, offset: Int, shift: (Int) -> Unit, another: () -> Unit) {
     val lines = remember(text) { withBreaks(lyricLines(text)) }
-    val current = lines.indexOfLast { it.first != null && it.first!! <= pos }
+    val current by remember(lines, offset) { derivedStateOf { lines.indexOfLast { it.first != null && it.first!! <= position() - offset } } }
     val state = rememberLazyListState()
     val back = lerp(MaterialTheme.colorScheme.primary, Color.Black, .55f)
     BoxWithConstraints(Modifier.fillMaxSize().clip(RoundedCornerShape(40.dp)).background(back)) {
@@ -70,7 +69,7 @@ fun LyricsView(text: String, position: Int, status: String, offset: Int, shift: 
                 val color by animateColorAsState(if (lit) Color.White else Color.White.copy(alpha = if (i < current) .55f else .32f), tween(400), label = "c")
                 val size by animateFloatAsState(if (lit) 1f else .9f, spring(.7f, 250f), label = "s")
                 Text(line.second.ifBlank { "♪  ♪  ♪" }, Modifier.fillMaxWidth().combinedClickable(enabled = line.first != null,
-                    onLongClick = { shift(position - line.first!!) }, onClick = { Player.seek(line.first!! + offset) }).padding(vertical = 10.dp)
+                    onLongClick = { shift(position() - line.first!!) }, onClick = { Player.seek(line.first!! + offset) }).padding(vertical = 10.dp)
                     .graphicsLayer { scaleX = size; scaleY = size; transformOrigin = TransformOrigin(0f, .5f) },
                     color = color, fontSize = 25.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
             }

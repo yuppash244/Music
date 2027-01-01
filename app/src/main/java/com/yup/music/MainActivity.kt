@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
@@ -66,10 +67,12 @@ fun art(uri: Uri?): ImageBitmap? {
     val c = LocalContext.current
     val key = "$uri/${Extras.version}"
     return produceState(covers.get(key), key) {
-        value = covers.get(key)
-        if (value == null && uri != null && key !in noCover) {
-            value = withContext(Dispatchers.IO) { loadCover(c, uri) }
-            value?.let { covers.put(key, it) } ?: noCover.add(key)
+        val hit = covers.get(key)
+        if (hit != null || uri == null || key in noCover) value = hit
+        else {
+            val loaded = withContext(Dispatchers.IO) { loadCover(c, uri) }
+            if (loaded != null) covers.put(key, loaded) else noCover.add(key)
+            value = loaded
         }
     }.value
 }
@@ -129,7 +132,14 @@ fun App() {
     var allowed by remember { mutableStateOf(c.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
     LaunchedEffect(Unit) { if (!allowed) ask.launch(permission) }
-    LaunchedEffect(allowed) { if (allowed && !Player.playing) Player.songs = withContext(Dispatchers.IO) { scan(c) } }
+    LaunchedEffect(allowed) { if (allowed && !Player.playing) run {
+        val found = withContext(Dispatchers.IO) { scan(c) }
+        val current = Player.songs.getOrNull(Player.index)?.uri
+        Player.songs = found
+        Player.index = found.indexOfFirst { it.uri == current }.coerceAtLeast(0)
+        Player.queue = emptyList()
+    } }
+    LaunchedEffect(Unit) { Updater.check(c) }
     LaunchedEffect(Player.effect, Player.on, Player.playing) {
         var t = 0f
         while (Player.playing && Player.on && Player.effect == "3D rotate") { t += .05f; Player.pan(sin(t)); delay(50) }
@@ -137,7 +147,8 @@ fun App() {
 
     val song = Player.songs.getOrNull(Player.index)
     var open by remember { mutableStateOf(false) }
-    BackHandler(open) { open = false }
+    BackHandler(tab != 0 && !open) { tab = 0 }
+    val saved = rememberSaveableStateHolder()
 
     MaterialTheme(colorScheme = darkColorScheme(primary = accent, onSurface = Color.White)) {
         Box(Modifier.fillMaxSize().background(Color(look.bottom))) {
@@ -147,21 +158,22 @@ fun App() {
             LaunchedEffect(tab) { small = false }
             val scroll = remember {
                 object : NestedScrollConnection {
+                    var travel = 0f
                     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                        if (consumed.y < -6f) small = true else if (consumed.y > 6f || available.y > 6f) small = false
+                        if (consumed.y * travel < 0f) travel = 0f
+                        travel += consumed.y
+                        if (travel < -40f) small = true else if (travel > 40f || available.y > 4f) small = false
                         return Offset.Zero
                     }
                 }
             }
-            val shrunk = small && !dockTop
-            val miniStart by animateDpAsState(if (shrunk) 94.dp else 12.dp, spring(.75f, 300f), label = "ms")
-            val miniBottom by animateDpAsState(if (dockTop) 24.dp else if (shrunk) 30.dp else 104.dp, spring(.75f, 300f), label = "mb")
+            val tucked = animateFloatAsState(if (small && !dockTop) 1f else 0f, spring(.78f, 260f), label = "tuck")
             Box(Modifier.fillMaxSize().nestedScroll(scroll)) {
             AnimatedContent(tab, transitionSpec = {
                 val dir = if (targetState > initialState) 1 else -1
                 (slideInHorizontally(spring(.85f, 300f)) { it / 4 * dir } + fadeIn()) togetherWith fadeOut(tween(120))
             }, label = "tab") { page ->
-                when (page) {
+                saved.SaveableStateProvider(page) { when (page) {
                     0 -> Home(pad, allowed) { ask.launch(permission) }
                     1 -> Library(pad)
                     3 -> {
@@ -182,7 +194,8 @@ fun App() {
                     }
                     2 -> Effects(pad)
                     else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad)) {
-                        Text("Theme", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                        Text("Settings", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                        UpdateCard()
                         Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("Use my photo", Modifier.press { photoPick.launch("image/*") }.glass(20, .4f).padding(horizontal = 18.dp, vertical = 12.dp), Color.White)
                             if (Wall.version >= 0 && Wall.file(c).exists()) Text("Remove photo",
@@ -213,10 +226,11 @@ fun App() {
                         Toggle("Lock dock in place", locked) { locked = it; prefs.edit().putBoolean("locked", it).apply() }
                         Text("Unlock it, then drag it up or down to move it.", color = Color(0xAAFFFFFF))
                     }
-                }
+                } }
             }
             }
-            if (song != null) Row(Modifier.align(Alignment.BottomCenter).padding(start = miniStart, end = 12.dp, bottom = miniBottom)
+            if (song != null) Row(Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = if (dockTop) 24.dp else 104.dp)
+                .graphicsLayer { val t = tucked.value; translationY = t * 22.dp.toPx(); scaleX = 1f - .06f * t; scaleY = 1f - .04f * t }
                 .fillMaxWidth().liquid(34).clickable { open = true }.padding(9.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Cover(song.uri, Modifier.size(46.dp), 23)
@@ -226,24 +240,16 @@ fun App() {
                 }
                 IconButton({ Player.toggle(c) }) { Icon(if (Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play or pause", tint = Color.White) }
             }
-            val corner = TransformOrigin(0f, .5f)
-            AnimatedContent(shrunk, Modifier.align(if (dockTop) Alignment.TopCenter else Alignment.BottomCenter).fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 28.dp), label = "dock", contentAlignment = Alignment.CenterStart,
-                transitionSpec = { (fadeIn(tween(220)) + scaleIn(spring(.7f, 320f), .4f, corner)) togetherWith (fadeOut(tween(160)) + scaleOut(targetScale = .4f, transformOrigin = corner)) }) { round ->
-                if (round) Box(Modifier.size(66.dp).press { small = false }.liquid(33), Alignment.Center) {
-                    Icon(listOf(Icons.Rounded.Home, Icons.Rounded.LibraryMusic, Icons.Rounded.GraphicEq, Icons.Rounded.Search, Icons.Rounded.Palette)[tab], "Show dock", Modifier.size(30.dp), Color.White)
-                } else Dock(tab, dockTop, locked, { tab = it }, { dockTop = it; prefs.edit().putBoolean("top", it).apply() }, Modifier)
-            }
-            AnimatedVisibility(open, enter = slideInVertically(spring(.85f, 300f)) { it }, exit = slideOutVertically { it }) {
-                Box(Modifier.fillMaxSize().background(Color(look.bottom))
-                    .background(look.brush)
-                    .pointerInput(Unit) { detectTapGestures { } }) {
-                    Now()
-                    IconButton({ open = false }, Modifier.padding(top = 36.dp, start = 12.dp)) {
-                        Icon(Icons.Rounded.KeyboardArrowDown, "Close", Modifier.size(34.dp), Color.White)
-                    }
-                }
-            }
+            Dock(tab, dockTop, locked, { tab = it; small = false }, { dockTop = it; prefs.edit().putBoolean("top", it).apply() },
+                Modifier.align(if (dockTop) Alignment.TopCenter else Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 28.dp)
+                    .graphicsLayer {
+                        val t = tucked.value
+                        scaleX = 1f - .18f * t
+                        scaleY = 1f - .18f * t
+                        translationY = t * 16.dp.toPx()
+                        transformOrigin = TransformOrigin(.5f, 1f)
+                    })
+            PlayerSheet(open) { open = false }
         }
     }
 }

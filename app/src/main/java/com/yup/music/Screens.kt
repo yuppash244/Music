@@ -64,6 +64,10 @@ fun Home(pad: PaddingValues, allowed: Boolean, ask: () -> Unit) {
     val all = Player.music()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item { Header("Music") }
+        if (Updater.newer > 0) item {
+            val scope = rememberCoroutineScope()
+            Text("Update ready. Tap to install. ${Updater.status}", Modifier.fillMaxWidth().press { scope.launch { Updater.update(c) } }.glass(30, .4f).padding(16.dp), Color.White)
+        }
         item {
             Row(Modifier.fillMaxWidth().height(140.dp).press { if (all.isNotEmpty()) { Player.queue = all.shuffled(); Player.play(c, Player.queue[0]) } }
                 .clip(RoundedCornerShape(40.dp)).background(Brush.linearGradient(listOf(Color(0xFF14183D), a, Color(0xFF9B5CFF))))
@@ -83,8 +87,8 @@ fun Home(pad: PaddingValues, allowed: Boolean, ask: () -> Unit) {
 
 @Composable
 fun Library(pad: PaddingValues) {
-    var mode by remember { mutableStateOf("Albums") }
-    var open by remember { mutableStateOf<String?>(null) }
+    var mode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("Albums") }
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     BackHandler(open != null) { open = null }
     val songs = Player.songs.filter { !it.call }
     val calls = Player.songs.indices.filter { Player.songs[it].call }

@@ -21,8 +21,8 @@ import kotlin.math.*
 
 @Composable
 fun Dock(tab: Int, top: Boolean, locked: Boolean, select: (Int) -> Unit, move: (Boolean) -> Unit, modifier: Modifier) {
-    val filled = listOf(Icons.Rounded.Home, Icons.Rounded.LibraryMusic, Icons.Rounded.GraphicEq, Icons.Rounded.Search, Icons.Rounded.Palette)
-    val outline = listOf(Icons.Outlined.Home, Icons.Outlined.LibraryMusic, Icons.Outlined.GraphicEq, Icons.Outlined.Search, Icons.Outlined.Palette)
+    val filled = listOf(Icons.Rounded.Home, Icons.Rounded.LibraryMusic, Icons.Rounded.GraphicEq, Icons.Rounded.Search, Icons.Rounded.Settings)
+    val outline = listOf(Icons.Outlined.Home, Icons.Outlined.LibraryMusic, Icons.Outlined.GraphicEq, Icons.Outlined.Search, Icons.Outlined.Settings)
     var finger by remember { mutableStateOf<Float?>(null) }
     var lift by remember { mutableStateOf(0f) }
     val pick by rememberUpdatedState(select)

@@ -121,7 +121,7 @@ object Player {
         p.setAudioAttributes(AudioAttributes.DEFAULT, true)
         p.addListener(object : androidx.media3.common.Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
-            override fun onMediaItemTransition(item: MediaItem?, reason: Int) { item?.mediaId?.toIntOrNull()?.let { index = it } }
+            override fun onMediaItemTransition(item: MediaItem?, reason: Int) { val found = songs.indexOfFirst { it.uri.toString() == item?.mediaId }; if (found >= 0) index = found }
         })
         p.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ALL
         p.setWakeMode(C.WAKE_MODE_LOCAL)
@@ -147,7 +147,7 @@ object Player {
             android.graphics.BitmapFactory.decodeFile(own.path, o).compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, bytes)
             info.setArtworkData(bytes.toByteArray(), MediaMetadata.PICTURE_TYPE_FRONT_COVER)
         }
-        return MediaItem.Builder().setUri(song.uri).setMediaId(i.toString()).setMediaMetadata(info.build()).build()
+        return MediaItem.Builder().setUri(song.uri).setMediaId(song.uri.toString()).setMediaMetadata(info.build()).build()
     }
 
     fun play(c: Context, i: Int) {

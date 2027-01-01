@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 android {
     namespace = "com.yup.music"
     compileSdk = 34
-    defaultConfig { applicationId = "com.yup.music"; minSdk = 24; targetSdk = 34; versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt(); versionName = "4.8" }
+    defaultConfig { applicationId = "com.yup.music"; minSdk = 24; targetSdk = 34; versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt(); versionName = "5.0" }
     signingConfigs {
         create("stable") { storeFile = file("signing.jks"); storePassword = "musicapp"; keyAlias = "music"; keyPassword = "musicapp" }
     }
@@ -25,5 +25,6 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-session:1.4.1")
+    implementation("androidx.core:core:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.0")
 }

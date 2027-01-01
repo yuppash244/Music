@@ -46,8 +46,8 @@ fun SongRow(i: Int, queue: List<Int>) {
     var editing by remember { mutableStateOf(false) }
     if (editing) EditDialog(i) { editing = false }
     Row(Modifier.fillMaxWidth().press { Player.queue = queue; Player.play(c, i) }
-        .padding(vertical = 4.dp).glass(22, if (active) .34f else .06f).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Cover(s.uri, Modifier.size(54.dp), 14)
+        .padding(vertical = 4.dp).glass(36, if (active) .34f else .06f).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Cover(s.uri, Modifier.size(54.dp), 27)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(s.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(s.artist, color = Color(0x99FFFFFF), fontSize = 13.sp, maxLines = 1)
@@ -66,8 +66,8 @@ fun Home(pad: PaddingValues, allowed: Boolean, ask: () -> Unit) {
         item { Header("Music") }
         item {
             Row(Modifier.fillMaxWidth().height(140.dp).press { if (all.isNotEmpty()) { Player.queue = all.shuffled(); Player.play(c, Player.queue[0]) } }
-                .clip(RoundedCornerShape(26.dp)).background(Brush.linearGradient(listOf(Color(0xFF14183D), a, Color(0xFF9B5CFF))))
-                .glass(26, .04f).padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                .clip(RoundedCornerShape(40.dp)).background(Brush.linearGradient(listOf(Color(0xFF14183D), a, Color(0xFF9B5CFF))))
+                .glass(40, .04f).padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Good vibes only", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     Text("Shuffle ${all.size} songs", color = Color(0xCCFFFFFF))
@@ -112,8 +112,8 @@ fun Library(pad: PaddingValues) {
                 item(span = { GridItemSpan(2) }) { Text(if (calls.isEmpty()) "No call recordings found" else "Call recordings", color = Color.White) }
                 items(calls, span = { GridItemSpan(2) }) { SongRow(it, calls) }
             } else items(songs.groupBy { key(it) }.toList()) { (name, list) ->
-                Column(Modifier.press { open = name }.glass(24, .08f).padding(10.dp)) {
-                    Cover(list[0].uri, Modifier.fillMaxWidth().aspectRatio(1f), if (mode == "Artists") 100 else 16)
+                Column(Modifier.press { open = name }.glass(36, .08f).padding(10.dp)) {
+                    Cover(list[0].uri, Modifier.fillMaxWidth().aspectRatio(1f), if (mode == "Artists") 100 else 28)
                     Text(name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(top = 8.dp))
                     Text("${list.size} songs", color = Color(0x99FFFFFF), fontSize = 12.sp)
                 }
@@ -130,7 +130,7 @@ fun Effects(pad: PaddingValues) {
         item(span = { GridItemSpan(2) }) {
             Column {
                 Header("Sound effects")
-                Column(Modifier.glass(24, .1f).padding(18.dp)) {
+                Column(Modifier.glass(36, .1f).padding(18.dp)) {
                     Toggle("Effects", Player.on) { Player.on = it; Player.apply() }
                     Toggle("Volume boost", Player.boost) { Player.boost = it; Player.apply() }
                     Slider(Player.volume, { Player.volume = it; Player.apply() })
@@ -140,7 +140,7 @@ fun Effects(pad: PaddingValues) {
         items(EFFECTS) { n ->
             val used = Player.on && Player.effect == n
             val bg by animateColorAsState(if (used) a.copy(alpha = .55f) else Color.Transparent, label = "c")
-            Column(Modifier.press { Player.effect = n; Player.on = true; Player.apply() }.glass(24, .08f).background(bg)
+            Column(Modifier.press { Player.effect = n; Player.on = true; Player.apply() }.glass(40, .08f).background(bg)
                 .fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Rounded.Equalizer, null, Modifier.size(30.dp), Color.White)
                 Text(n, color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))

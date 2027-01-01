@@ -3,7 +3,9 @@ package com.yup.music
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -22,7 +24,7 @@ import java.net.URLEncoder
 import kotlin.math.abs
 
 // Looks the song up on LRCLIB, a free community lyrics database
-fun findLyrics(title: String, artist: String, seconds: Int): String? {
+fun findLyrics(title: String, artist: String, seconds: Int, version: Int = 0): String? {
     var t = title.replace(Regex("""\([^)]*\)|\[[^\]]*\]"""), " ")
         .replace(Regex("(?i)official (music )?(video|audio)|lyric video"), " ")
     var a = artist.replace(Regex("(?i)vevo| - topic|<unknown>|unknown artist"), " ")
@@ -37,18 +39,23 @@ fun findLyrics(title: String, artist: String, seconds: Int): String? {
     }
     var list = search("track_name=${enc(t)}&artist_name=${enc(a)}")
     if (list.length() == 0) list = search("q=${enc("$t $a")}")
-    val near = (0 until list.length()).map { list.getJSONObject(it) }.filter { abs(it.optDouble("duration") - seconds) < 8 }
-    fun pick(key: String) = near.firstNotNullOfOrNull { if (it.isNull(key)) null else it.optString(key).ifBlank { null } }
-    return pick("syncedLyrics") ?: pick("plainLyrics")
+    // closest running time first: it is the most likely to be the same edit of the song
+    val near = (0 until list.length()).map { list.getJSONObject(it) }.filter { abs(it.optDouble("duration") - seconds) < 12 }
+        .sortedBy { abs(it.optDouble("duration") - seconds) }
+    fun all(key: String) = near.mapNotNull { if (it.isNull(key)) null else it.optString(key).ifBlank { null } }.distinct()
+    val found = all("syncedLyrics").ifEmpty { all("plainLyrics") }
+    return if (found.isEmpty()) null else found[version % found.size]
 }
 
 @Composable
-fun LyricsView(text: String, pos: Int, status: String) {
+@OptIn(ExperimentalFoundationApi::class)
+fun LyricsView(text: String, position: Int, status: String, offset: Int, shift: (Int) -> Unit, another: () -> Unit) {
+    val pos = position - offset
     val lines = remember(text) { withBreaks(lyricLines(text)) }
     val current = lines.indexOfLast { it.first != null && it.first!! <= pos }
     val state = rememberLazyListState()
     val back = lerp(MaterialTheme.colorScheme.primary, Color.Black, .55f)
-    BoxWithConstraints(Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)).background(back)) {
+    BoxWithConstraints(Modifier.fillMaxSize().clip(RoundedCornerShape(40.dp)).background(back)) {
         val third = constraints.maxHeight / 3
         LaunchedEffect(current) {
             if (current < 0) return@LaunchedEffect
@@ -57,15 +64,21 @@ fun LyricsView(text: String, pos: Int, status: String) {
             else state.animateScrollToItem(current, -third)
         }
         if (lines.isEmpty()) Text(status.ifEmpty { "No lyrics yet. Tap Write to add them." }, Modifier.align(Alignment.Center).padding(24.dp), Color.White)
-        else LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(horizontal = 20.dp, vertical = 40.dp)) {
+        else LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(start = 20.dp, end = 20.dp, top = 40.dp, bottom = 90.dp)) {
             itemsIndexed(lines) { i, line ->
                 val lit = i == current || line.first == null
                 val color by animateColorAsState(if (lit) Color.White else Color.White.copy(alpha = if (i < current) .55f else .32f), tween(400), label = "c")
                 val size by animateFloatAsState(if (lit) 1f else .9f, spring(.7f, 250f), label = "s")
-                Text(line.second.ifBlank { "♪  ♪  ♪" }, Modifier.fillMaxWidth().clickable(enabled = line.first != null) { Player.seek(line.first!!) }.padding(vertical = 10.dp)
+                Text(line.second.ifBlank { "♪  ♪  ♪" }, Modifier.fillMaxWidth().combinedClickable(enabled = line.first != null,
+                    onLongClick = { shift(position - line.first!!) }, onClick = { Player.seek(line.first!! + offset) }).padding(vertical = 10.dp)
                     .graphicsLayer { scaleX = size; scaleY = size; transformOrigin = TransformOrigin(0f, .5f) },
                     color = color, fontSize = 25.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
             }
+        }
+        Row(Modifier.align(Alignment.BottomCenter).padding(10.dp).glass(30, .5f).padding(horizontal = 6.dp)) {
+            TextButton({ shift(offset - 500) }) { Text("Earlier", color = Color.White, fontSize = 13.sp) }
+            TextButton({ shift(offset + 500) }) { Text("Later", color = Color.White, fontSize = 13.sp) }
+            TextButton(another) { Text("Other version", color = Color.White, fontSize = 13.sp) }
         }
     }
 }
@@ -79,8 +92,8 @@ fun withBreaks(raw: List<Pair<Int?, String>>): List<Pair<Int?, String>> {
         out += line
         val next = timed.getOrNull(i + 1)?.first ?: Int.MAX_VALUE
         // only line start times are known, so guess how long the line is sung from its length
-        val sung = line.first!! + (1800 + line.second.length * 130).coerceAtMost(7000)
-        if (line.second.isNotBlank() && next - sung > 2500) out += sung to ""
+        val sung = line.first!! + (4000 + line.second.length * 150).coerceAtMost(11000)
+        if (line.second.isNotBlank() && next - sung > 6000) out += sung to ""
     }
     return out.filterIndexed { i, l -> l.second.isNotBlank() || i == 0 || out[i - 1].second.isNotBlank() }
 }

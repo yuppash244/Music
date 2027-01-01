@@ -11,6 +11,8 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material.icons.Icons
@@ -63,6 +65,19 @@ fun Now() {
             .onSuccess { if (it != null) { file.writeText(it); Extras.words++ } else status = "No lyrics found for this song" }
             .onFailure { status = "Couldn’t get lyrics. Check your internet." }
     }
+    val sync = remember { c.getSharedPreferences("sync", Context.MODE_PRIVATE) }
+    var offset by remember(song.uri) { mutableStateOf(sync.getInt(song.uri.toString(), 0)) }
+    var other by remember(song.uri) { mutableStateOf(0) }
+    val scope = rememberCoroutineScope()
+    val shift = { ms: Int -> offset = ms; sync.edit().putInt(song.uri.toString(), ms).apply() }
+    val another = {
+        other++
+        scope.launch {
+            withContext(Dispatchers.IO) { runCatching { findLyrics(song.title, song.artist, Player.duration / 1000, other) } }
+                .onSuccess { if (it != null) { Extras.file(c, song.uri, "lyrics").writeText(it); shift(0); Extras.words++ } }
+        }
+        Unit
+    }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
         if (u != null) runCatching {
             c.contentResolver.openInputStream(u)!!.use { i -> Extras.file(c, song.uri, "art").outputStream().use { i.copyTo(it) } }
@@ -79,23 +94,39 @@ fun Now() {
             detectVerticalDragGestures(onDragStart = { total = 0f },
                 onDragEnd = { if (total < -100) showLyrics = true else if (total > 100) showLyrics = false }) { _, d -> total += d }
         }, horizontalAlignment = Alignment.CenterHorizontally) {
-            AnimatedContent(showLyrics, Modifier.weight(1f).fillMaxWidth(), label = "view",
-                transitionSpec = { (fadeIn(tween(350)) + scaleIn(initialScale = .9f)) togetherWith fadeOut(tween(150)) }) { lyrics ->
-                if (lyrics) LyricsView(text, pos, status) else {
-                    var swipe by remember { mutableStateOf(0f) }
-                    Box(Modifier.fillMaxSize().pointerInput(Unit) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                // one cover that glides between the big artwork and a small corner thumbnail
+                val morph by animateFloatAsState(if (showLyrics) 1f else 0f, spring(.78f, 230f), label = "morph")
+                val breathe by rememberInfiniteTransition(label = "b").animateFloat(0f, 1f, infiniteRepeatable(tween(4000), RepeatMode.Reverse), label = "v")
+                var swipe by remember { mutableStateOf(0f) }
+                val slide by animateFloatAsState(swipe, spring(.6f, 400f), label = "slide")
+                val big = minOf(maxWidth, maxHeight)
+                val live = size + if (Player.playing) .015f * breathe else 0f
+                val side = androidx.compose.ui.unit.lerp(big * live, 60.dp, morph.coerceIn(0f, 1f))
+                val x = androidx.compose.ui.unit.lerp((maxWidth - side) / 2, 0.dp, morph.coerceIn(0f, 1f))
+                val y = androidx.compose.ui.unit.lerp((maxHeight - side) / 2, 0.dp, morph.coerceIn(0f, 1f))
+                if (showLyrics || morph > .05f) Box(Modifier.fillMaxSize().padding(top = 74.dp).alpha(morph.coerceIn(0f, 1f))) {
+                    LyricsView(text, pos, status, offset, shift, another)
+                }
+                if (showLyrics) Column(Modifier.padding(start = 74.dp, top = 8.dp).alpha(morph.coerceIn(0f, 1f))) {
+                    Text(song.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(song.artist, color = Color(0xAAFFFFFF), fontSize = 13.sp, maxLines = 1)
+                }
+                AnimatedContent(song.uri, Modifier.offset(x, y).size(side).graphicsLayer { translationX = slide; rotationZ = slide / 60f }
+                    .clickable { if (showLyrics) showLyrics = false }
+                    .pointerInput(Unit) {
                         detectHorizontalDragGestures(onDragEnd = {
                             if (swipe < -120) Player.step(c, 1) else if (swipe > 120) Player.step(c, -1)
                             swipe = 0f
                         }) { _, d -> swipe += d }
-                    }, Alignment.Center) {
-                        Cover(song.uri, Modifier.offset { IntOffset(swipe.toInt(), 0) }.fillMaxWidth().aspectRatio(1f).scale(size)
-                            .shadow(32.dp, androidx.compose.foundation.shape.RoundedCornerShape(28.dp)), 28)
-                    }
+                    }, label = "art",
+                    transitionSpec = { (fadeIn(tween(400)) + scaleIn(spring(.65f, 250f), .75f)) togetherWith (fadeOut(tween(220)) + scaleOut(targetScale = 1.12f)) }) { uri ->
+                    val corner = if (showLyrics) 16 else 44
+                    Cover(uri, Modifier.fillMaxSize().shadow(28.dp, androidx.compose.foundation.shape.RoundedCornerShape(corner.dp)), corner)
                 }
             }
             Spacer(Modifier.height(20.dp))
-            Column(Modifier.fillMaxWidth()) {
+            if (!showLyrics) Column(Modifier.fillMaxWidth()) {
                 Text(song.title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(song.artist, color = Color(0xAAFFFFFF), maxLines = 1)
             }
@@ -111,7 +142,7 @@ fun Now() {
                 }
                 IconButton({ Player.step(c, 1) }) { Icon(Icons.Rounded.SkipNext, "Next", Modifier.size(44.dp), Color.White) }
             }
-            Row(Modifier.fillMaxWidth().glass(24).padding(vertical = 4.dp)) {
+            Row(Modifier.fillMaxWidth().glass(40).padding(vertical = 4.dp)) {
                 Action(Icons.Rounded.Notes, if (showLyrics) "Cover" else "Lyrics") { showLyrics = !showLyrics }
                 Action(Icons.Rounded.Edit, "Names") { names = true }
                 Action(Icons.Rounded.EditNote, "Write") { editing = text }

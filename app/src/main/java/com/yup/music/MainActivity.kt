@@ -29,6 +29,8 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.nestedscroll.*
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -141,7 +143,20 @@ fun App() {
         Box(Modifier.fillMaxSize().background(Color(look.bottom))) {
             val pad = PaddingValues(20.dp, if (dockTop) 110.dp else 40.dp, 20.dp, if (dockTop) 100.dp else 180.dp)
             Backdrop(look, accent)
-            Box(Modifier.fillMaxSize()) {
+            var small by remember { mutableStateOf(false) }
+            LaunchedEffect(tab) { small = false }
+            val scroll = remember {
+                object : NestedScrollConnection {
+                    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                        if (consumed.y < -6f) small = true else if (consumed.y > 6f || available.y > 6f) small = false
+                        return Offset.Zero
+                    }
+                }
+            }
+            val shrunk = small && !dockTop
+            val miniStart by animateDpAsState(if (shrunk) 94.dp else 12.dp, spring(.75f, 300f), label = "ms")
+            val miniBottom by animateDpAsState(if (dockTop) 24.dp else if (shrunk) 30.dp else 104.dp, spring(.75f, 300f), label = "mb")
+            Box(Modifier.fillMaxSize().nestedScroll(scroll)) {
             AnimatedContent(tab, transitionSpec = {
                 val dir = if (targetState > initialState) 1 else -1
                 (slideInHorizontally(spring(.85f, 300f)) { it / 4 * dir } + fadeIn()) togetherWith fadeOut(tween(120))
@@ -201,18 +216,24 @@ fun App() {
                 }
             }
             }
-            if (song != null) Row(Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = if (dockTop) 24.dp else 104.dp)
-                .fillMaxWidth().liquid(22).clickable { open = true }.padding(8.dp),
+            if (song != null) Row(Modifier.align(Alignment.BottomCenter).padding(start = miniStart, end = 12.dp, bottom = miniBottom)
+                .fillMaxWidth().liquid(34).clickable { open = true }.padding(9.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Cover(song.uri, Modifier.size(44.dp), 6)
+                Cover(song.uri, Modifier.size(46.dp), 23)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(song.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Text(song.artist, color = Color(0xFFB3B3B3), maxLines = 1, fontSize = 12.sp)
                 }
                 IconButton({ Player.toggle(c) }) { Icon(if (Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play or pause", tint = Color.White) }
             }
-            Dock(tab, dockTop, locked, { tab = it }, { dockTop = it; prefs.edit().putBoolean("top", it).apply() },
-                Modifier.align(if (dockTop) Alignment.TopCenter else Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 28.dp))
+            val corner = TransformOrigin(0f, .5f)
+            AnimatedContent(shrunk, Modifier.align(if (dockTop) Alignment.TopCenter else Alignment.BottomCenter).fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 28.dp), label = "dock", contentAlignment = Alignment.CenterStart,
+                transitionSpec = { (fadeIn(tween(220)) + scaleIn(spring(.7f, 320f), .4f, corner)) togetherWith (fadeOut(tween(160)) + scaleOut(targetScale = .4f, transformOrigin = corner)) }) { round ->
+                if (round) Box(Modifier.size(66.dp).press { small = false }.liquid(33), Alignment.Center) {
+                    Icon(listOf(Icons.Rounded.Home, Icons.Rounded.LibraryMusic, Icons.Rounded.GraphicEq, Icons.Rounded.Search, Icons.Rounded.Palette)[tab], "Show dock", Modifier.size(30.dp), Color.White)
+                } else Dock(tab, dockTop, locked, { tab = it }, { dockTop = it; prefs.edit().putBoolean("top", it).apply() }, Modifier)
+            }
             AnimatedVisibility(open, enter = slideInVertically(spring(.85f, 300f)) { it }, exit = slideOutVertically { it }) {
                 Box(Modifier.fillMaxSize().background(Color(look.bottom))
                     .background(look.brush)

@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 android {
     namespace = "com.yup.music"
     compileSdk = 34
-    defaultConfig { applicationId = "com.yup.music"; minSdk = 24; targetSdk = 34; versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt(); versionName = "4.7" }
+    defaultConfig { applicationId = "com.yup.music"; minSdk = 24; targetSdk = 34; versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt(); versionName = "4.8" }
     signingConfigs {
         create("stable") { storeFile = file("signing.jks"); storePassword = "musicapp"; keyAlias = "music"; keyPassword = "musicapp" }
     }

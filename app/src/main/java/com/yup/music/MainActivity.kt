@@ -77,7 +77,7 @@ fun art(uri: Uri?): ImageBitmap? {
     }.value
 }
 
-fun loadCover(c: Context, uri: Uri): ImageBitmap? = runCatching {
+fun loadCover(c: Context, uri: Uri, largest: Int = 360): ImageBitmap? = runCatching {
     val own = Extras.file(c, uri, "art")
     val bytes = if (own.exists()) own.readBytes() else MediaMetadataRetriever().let { r ->
         try { r.setDataSource(c, uri); r.embeddedPicture } finally { r.release() }
@@ -85,7 +85,7 @@ fun loadCover(c: Context, uri: Uri): ImageBitmap? = runCatching {
     bytes?.let {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(it, 0, it.size, o)
-        o.inSampleSize = maxOf(1, maxOf(o.outWidth, o.outHeight) / 360)
+        o.inSampleSize = maxOf(1, maxOf(o.outWidth, o.outHeight) / largest)
         o.inJustDecodeBounds = false
         BitmapFactory.decodeByteArray(it, 0, it.size, o)?.asImageBitmap()
     }
@@ -168,7 +168,7 @@ fun App() {
                 }
             }
             val tucked = animateFloatAsState(if (small && !dockTop) 1f else 0f, spring(.78f, 260f), label = "tuck")
-            Box(Modifier.fillMaxSize().nestedScroll(scroll)) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (Stage.covered) 0f else 1f }.nestedScroll(scroll)) {
             AnimatedContent(tab, transitionSpec = {
                 val dir = if (targetState > initialState) 1 else -1
                 (slideInHorizontally(spring(.85f, 300f)) { it / 4 * dir } + fadeIn()) togetherWith fadeOut(tween(120))

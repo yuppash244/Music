@@ -47,23 +47,6 @@ class PlaybackService : MediaSessionService() {
     private fun action(name: String, code: Int) =
         PendingIntent.getService(this, code, Intent(this, PlaybackService::class.java).setAction(name), PendingIntent.FLAG_IMMUTABLE)
 
-    // one frame of the flowing wave; the notification plays the frames by itself
-    private fun wave(done: Float, playing: Boolean, phase: Float): Bitmap {
-        val b = Bitmap.createBitmap(360, 30, Bitmap.Config.ARGB_8888)
-        val c = Canvas(b)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 4.5f; strokeCap = Paint.Cap.ROUND }
-        val end = 7f + 346f * done.coerceIn(0f, 1f)
-        fun y(x: Float) = 15f + (if (playing) 6f else 0f) * sin(x / 7f - phase)
-        paint.color = 0x55FFFFFF
-        c.drawLine(end, 15f, 353f, 15f, paint)
-        paint.color = Color.WHITE
-        val path = Path().apply { moveTo(7f, y(7f)); var x = 9f; while (x < end) { lineTo(x, y(x)); x += 2f } }
-        c.drawPath(path, paint)
-        paint.style = Paint.Style.FILL
-        c.drawCircle(end, y(end), 7f, paint)
-        return b
-    }
-
     private fun round(src: Bitmap): Bitmap {
         val out = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -93,11 +76,13 @@ class PlaybackService : MediaSessionService() {
             v.setOnClickPendingIntent(R.id.next, action("next", 3))
         }
         val length = player.duration.coerceAtLeast(1)
-        val frames = intArrayOf(R.id.f0, R.id.f1, R.id.f2, R.id.f3, R.id.f4, R.id.f5, R.id.f6, R.id.f7, R.id.f8, R.id.f9, R.id.f10, R.id.f11, R.id.f12, R.id.f13, R.id.f14, R.id.f15)
-        val done = player.currentPosition.toFloat() / length
-        frames.forEachIndexed { i, id -> big.setImageViewBitmap(id, wave(done, playing, i * 2 * PI.toFloat() / frames.size)) }
-        for (v in listOf(small, big)) v.setInt(R.id.root, "setBackgroundResource", Looks.current(this).noti)
-        big.setChronometer(R.id.time, android.os.SystemClock.elapsedRealtime() - player.currentPosition, "%s / ${time(length.toInt())}", player.isPlaying)
+        val moving = player.isPlaying
+        val left = (1000 - player.currentPosition * 1000 / length).toInt().coerceIn(0, 1000)
+        big.setViewVisibility(R.id.wave, if (moving) android.view.View.VISIBLE else android.view.View.GONE)
+        big.setViewVisibility(R.id.flat, if (moving) android.view.View.GONE else android.view.View.VISIBLE)
+        big.setProgressBar(R.id.mask, 1000, left, false)
+        big.setChronometer(R.id.time, android.os.SystemClock.elapsedRealtime() - player.currentPosition, null, moving)
+        big.setTextViewText(R.id.total, time(length.toInt()))
         val builder = if (Build.VERSION.SDK_INT >= 26) {
             getSystemService(NotificationManager::class.java)
                 .createNotificationChannel(NotificationChannel("playback", "Playback", NotificationManager.IMPORTANCE_LOW))
@@ -113,7 +98,7 @@ class PlaybackService : MediaSessionService() {
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(me) else startService(me)
             startForeground(1001, n)
         } else getSystemService(NotificationManager::class.java).notify(1001, n)
-        if (player.isPlaying) handler.postDelayed(tick, 5000)
+        if (player.isPlaying) handler.postDelayed(tick, 3000)
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {

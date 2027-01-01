@@ -46,7 +46,7 @@ fun SongRow(i: Int, queue: List<Int>) {
     var editing by remember { mutableStateOf(false) }
     if (editing) EditDialog(i) { editing = false }
     Row(Modifier.fillMaxWidth().press { Player.queue = queue; Player.play(c, i) }
-        .padding(vertical = 4.dp).glass(36, if (active) .34f else .06f).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        .padding(vertical = 4.dp).tile(36, if (active) .22f else .08f).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Cover(s.uri, Modifier.size(54.dp), 27)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(s.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)

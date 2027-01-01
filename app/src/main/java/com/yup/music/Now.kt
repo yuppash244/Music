@@ -17,7 +17,12 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -43,12 +48,70 @@ fun lyricLines(text: String): List<Pair<Int?, String>> = text.lines().map { line
     if (m == null) null to line else (m.groupValues[1].toInt() * 60000 + (m.groupValues[2].toFloat() * 1000).toInt()) to m.groupValues[3].trim()
 }
 
+object Stage { var covered by mutableStateOf(false) }
+
+private class Places {
+    var root: LayoutCoordinates? = null
+    var art: LayoutCoordinates? = null
+    val area = mutableStateOf(Rect.Zero)
+    fun measure() {
+        val r = root
+        val a = art
+        if (r != null && a != null && r.isAttached && a.isAttached) area.value = Rect(r.localPositionOf(a, Offset.Zero), a.size.toSize())
+    }
+}
+
+// Edge to edge while playing, a rounded card when paused, a thumbnail beside the lyrics.
+// Everything moves on the graphics chip, so nothing is laid out again mid-animation.
+@Composable
+private fun Artwork(uri: Uri, area: State<Rect>, lyrics: Boolean, morph: State<Float>, swipe: () -> Float) {
+    val c = LocalContext.current
+    val picture by produceState<ImageBitmap?>(null, uri, Extras.version) { value = withContext(Dispatchers.IO) { loadCover(c, uri, 1000) } }
+    val full = animateFloatAsState(if (Player.playing && !lyrics) 1f else 0f, spring(.78f, 170f), label = "full")
+    val drift = rememberInfiniteTransition(label = "drift").animateFloat(0f, 1f,
+        infiniteRepeatable(tween(9000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "zoom")
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val w = constraints.maxWidth.toFloat()
+        Box(Modifier.size(maxWidth).graphicsLayer {
+            fun mix(x: Float, y: Float, t: Float) = x + (y - x) * t
+            val a = area.value
+            val f = full.value
+            val m = morph.value
+            val card = min(a.width, a.height)
+            val side = mix(mix(card, w, f), 60.dp.toPx(), m).coerceAtLeast(1f)
+            transformOrigin = TransformOrigin(0f, 0f)
+            scaleX = side / w
+            scaleY = side / w
+            translationX = mix(mix(a.left + (a.width - card) / 2, 0f, f), a.left, m) + swipe()
+            translationY = mix(mix(a.top + (a.height - card) / 2, 0f, f), a.top, m)
+            shape = RoundedCornerShape(mix(mix(30.dp.toPx(), 0f, f), 10.dp.toPx(), m).coerceAtLeast(0f) * w / side)
+            clip = true
+            compositingStrategy = CompositingStrategy.Offscreen
+        }.drawWithContent {
+            drawContent()
+            val fade = (full.value * (1f - morph.value)).coerceIn(0f, 1f)
+            if (fade > .01f) drawRect(Brush.verticalGradient(.55f to Color.Black, 1f to Color.Black.copy(alpha = 1f - fade)), blendMode = BlendMode.DstIn)
+        }) {
+            Crossfade(picture, animationSpec = tween(600), label = "art") { p ->
+                if (p == null) Cover(uri, Modifier.fillMaxSize(), 0)
+                else Image(p, null, Modifier.fillMaxSize().graphicsLayer {
+                    val k = drift.value * full.value
+                    scaleX = 1f + .1f * k
+                    scaleY = 1f + .1f * k
+                    translationX = size.width * .025f * k
+                }, contentScale = ContentScale.Crop)
+            }
+        }
+    }
+}
+
 // The full player as a sheet that springs up and follows the finger when pulled down
 @Composable
 fun PlayerSheet(open: Boolean, close: () -> Unit) {
     val slide = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
     var height by remember { mutableStateOf(1600f) }
+    LaunchedEffect(Unit) { snapshotFlow { slide.value < .002f }.collect { Stage.covered = it } }
     LaunchedEffect(open) { slide.animateTo(if (open) 0f else 1f, spring(.9f, 280f)) }
     val visible by remember { derivedStateOf { slide.value < .998f } }
     if (!open && !visible) return
@@ -140,8 +203,13 @@ fun Now(pull: (Float) -> Unit, release: () -> Unit) {
     val pullNow by rememberUpdatedState(pull)
     val releaseNow by rememberUpdatedState(release)
 
-    Box(Modifier.fillMaxSize().background(Looks.current(c).brush)) {
+    val morph = animateFloatAsState(if (showLyrics) 1f else 0f, spring(.84f, 240f), label = "morph")
+    val swipe = remember { Animatable(0f) }
+    val places = remember { Places() }
+
+    Box(Modifier.fillMaxSize().background(Looks.current(c).brush).onGloballyPositioned { places.root = it; places.measure() }) {
         Aurora(song.uri)
+        Artwork(song.uri, places.area, showLyrics, morph) { swipe.value }
         Column(Modifier.fillMaxSize().pointerInput(Unit) {
             var total = 0f
             detectVerticalDragGestures(onDragStart = { total = 0f },
@@ -151,48 +219,26 @@ fun Now(pull: (Float) -> Unit, release: () -> Unit) {
                     else releaseNow()
                 }, onDragCancel = { releaseNow() }) { _, d -> total += d; if (!showLyrics) pullNow(total) }
         }.padding(start = 28.dp, end = 28.dp, top = 90.dp, bottom = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val big = minOf(maxWidth, maxHeight)
-                val density = LocalDensity.current
-                val bigPx = with(density) { big.toPx() }
-                val smallPx = with(density) { 60.dp.toPx() }
-                val wide = constraints.maxWidth.toFloat()
-                val tall = constraints.maxHeight.toFloat()
-                val morph = animateFloatAsState(if (showLyrics) 1f else 0f, spring(.84f, 240f), label = "morph")
-                val play = animateFloatAsState(if (Player.playing) 1f else .76f, spring(.56f, 190f), label = "play")
-                val swipe = remember { Animatable(0f) }
+            Box(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { places.art = it; places.measure() }) {
                 val leaving by remember { derivedStateOf { morph.value > .02f } }
-                if (showLyrics || leaving) Box(Modifier.fillMaxSize().padding(top = 74.dp).graphicsLayer {
-                    alpha = morph.value.coerceIn(0f, 1f)
-                    translationY = (1f - morph.value) * 180f
-                }) { LyricsView(text, { position.value }, status, offset, shift, another) }
-                if (showLyrics) Column(Modifier.padding(start = 74.dp, top = 8.dp).graphicsLayer { alpha = morph.value.coerceIn(0f, 1f) }) {
-                    Text(song.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(song.artist, color = Color(0xAAFFFFFF), fontSize = 13.sp, maxLines = 1)
-                }
-                // the cover only scales and moves on the graphics chip, so it never re-lays out mid-animation
-                Box(Modifier.align(Alignment.Center).size(big).graphicsLayer {
-                    val m = morph.value
-                    val s = play.value + (smallPx / bigPx - play.value) * m
-                    scaleX = s
-                    scaleY = s
-                    translationX = swipe.value + m * (smallPx / 2 - wide / 2)
-                    translationY = m * (smallPx / 2 - tall / 2)
-                    rotationZ = swipe.value / 80f
-                    shadowElevation = 26.dp.toPx() * (1f - m).coerceIn(0f, 1f)
-                    shape = RoundedCornerShape(36.dp)
-                    clip = true
-                }.clickable(enabled = showLyrics) { showLyrics = false }.pointerInput(Unit) {
+                if (!showLyrics) Box(Modifier.fillMaxSize().pointerInput(Unit) {
                     detectHorizontalDragGestures(onDragEnd = {
                         scope.launch {
                             if (swipe.value < -140) Player.step(c, 1) else if (swipe.value > 140) Player.step(c, -1)
                             swipe.animateTo(0f, spring(.65f, 300f))
                         }
                     }) { _, d -> scope.launch { swipe.snapTo(swipe.value + d) } }
-                }) {
-                    AnimatedContent(song.uri, label = "art", transitionSpec = {
-                        (fadeIn(tween(450)) + scaleIn(spring(.8f, 220f), .9f)) togetherWith fadeOut(tween(300))
-                    }) { Cover(it, Modifier.fillMaxSize(), 0) }
+                })
+                if (showLyrics || leaving) Box(Modifier.fillMaxSize().padding(top = 74.dp).graphicsLayer {
+                    alpha = morph.value.coerceIn(0f, 1f)
+                    translationY = (1f - morph.value) * 180f
+                }) { LyricsView(text, { position.value }, status, offset, shift, another) }
+                if (showLyrics) {
+                    Box(Modifier.size(60.dp).clickable { showLyrics = false })
+                    Column(Modifier.padding(start = 74.dp, top = 8.dp).graphicsLayer { alpha = morph.value.coerceIn(0f, 1f) }) {
+                        Text(song.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(song.artist, color = Color(0xAAFFFFFF), fontSize = 13.sp, maxLines = 1)
+                    }
                 }
             }
             Spacer(Modifier.height(20.dp))

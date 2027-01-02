@@ -253,7 +253,7 @@ fun Now(pull: (Float) -> Unit, release: () -> Unit) {
                 }
             }
             Progress(position)
-            Row(Modifier.padding(vertical = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Row(Modifier.padding(vertical = 14.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp).press { Player.shuffle = !Player.shuffle; Player.apply() }, Alignment.Center) {
                     Icon(Icons.Rounded.Shuffle, "Shuffle", Modifier.size(26.dp), if (Player.shuffle) MaterialTheme.colorScheme.primary else Color(0x99FFFFFF))
                 }

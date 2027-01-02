@@ -22,6 +22,7 @@ object Updater {
     var status by mutableStateOf("")
     private var link = ""
     private var busy = false
+    private val work = MainScope()
 
     @Suppress("DEPRECATION")
     fun installed(c: Context) = c.packageManager.getPackageInfo(c.packageName, 0).versionCode
@@ -47,9 +48,14 @@ object Updater {
         }.onFailure { status = "Couldn’t check. Try again later." }
     }
 
-    suspend fun update(c: Context) {
+    fun update(context: Context) {
         if (busy || link.isEmpty()) return
         busy = true
+        val c = context.applicationContext
+        work.launch { download(c) }
+    }
+
+    private suspend fun download(c: Context) {
         val file = File(c.cacheDir, "update.apk")
         runCatching {
             withContext(Dispatchers.IO) {

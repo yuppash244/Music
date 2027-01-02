@@ -177,15 +177,7 @@ object Player {
         val song = songs[i]
         val info = MediaMetadata.Builder().setTitle(song.title).setArtist(song.artist).setAlbumTitle(song.album)
         val own = Extras.file(c, song.uri, "art")
-        if (own.exists()) runCatching {
-            val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            android.graphics.BitmapFactory.decodeFile(own.path, o)
-            o.inSampleSize = maxOf(1, maxOf(o.outWidth, o.outHeight) / 400)
-            o.inJustDecodeBounds = false
-            val bytes = java.io.ByteArrayOutputStream()
-            android.graphics.BitmapFactory.decodeFile(own.path, o).compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, bytes)
-            info.setArtworkData(bytes.toByteArray(), MediaMetadata.PICTURE_TYPE_FRONT_COVER)
-        }
+        if (own.exists()) info.setArtworkUri(Uri.fromFile(own))
         return MediaItem.Builder().setUri(song.uri).setMediaId(song.uri.toString()).setMediaMetadata(info.build()).build()
     }
 

@@ -25,10 +25,10 @@ import kotlin.math.abs
 
 // Looks the song up on LRCLIB, a free community lyrics database
 fun findLyrics(title: String, artist: String, seconds: Int, version: Int = 0): String? {
-    var t = title.replace(Regex("""\([^)]*\)|\[[^\]]*\]"""), " ")
+    val t = title.replace(Regex("""\([^)]*\)|\[[^\]]*\]"""), " ")
         .replace(Regex("(?i)official (music )?(video|audio)|lyric video"), " ")
-    var a = artist.replace(Regex("(?i)vevo| - topic|<unknown>|unknown artist"), " ")
-    if (" - " in t) { a = t.substringBefore(" - "); t = t.substringAfter(" - ") }
+        .replace(Regex("(?i) - [^-]*\\b(remaster(ed)?|radio edit|single version)\\b[^-]*$"), "")
+    val a = artist.replace(Regex("(?i)vevo| - topic|<unknown>|unknown artist"), " ")
     fun enc(s: String) = URLEncoder.encode(s.trim(), "UTF-8")
     fun search(query: String): JSONArray {
         val link = URL("https://lrclib.net/api/search?$query").openConnection()
@@ -38,6 +38,7 @@ fun findLyrics(title: String, artist: String, seconds: Int, version: Int = 0): S
         return JSONArray(link.getInputStream().bufferedReader().use { it.readText() })
     }
     var list = search("track_name=${enc(t)}&artist_name=${enc(a)}")
+    if (list.length() == 0 && " - " in t) list = search("track_name=${enc(t.substringAfter(" - "))}&artist_name=${enc(t.substringBefore(" - "))}")
     if (list.length() == 0) list = search("q=${enc("$t $a")}")
     // closest running time first: it is the most likely to be the same edit of the song
     val near = (0 until list.length()).map { list.getJSONObject(it) }.filter { abs(it.optDouble("duration") - seconds) < 12 }

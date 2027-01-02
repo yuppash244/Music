@@ -68,14 +68,22 @@ fun Dock(tab: Int, top: Boolean, locked: Boolean, select: (Int) -> Unit, move: (
         Box(Modifier.offset { IntOffset((center - width / 2).toInt(), ((h - height) / 2).toInt()) }
             .requiredSize(with(density) { width.toDp() }, with(density) { height.toDp() })
             .align(Alignment.TopStart)
-            .background(Color.White.copy(alpha = (.2f - .13f * press).coerceIn(0f, 1f)), CircleShape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = .25f - .08f * press),
+                        Color.White.copy(alpha = .08f),
+                        Color.White.copy(alpha = .16f - .05f * press)
+                    )
+                ), CircleShape
+            )
             .border(1.5.dp, Brush.verticalGradient(listOf(Color(0xCCFFFFFF), Color(0x40FFFFFF), Color(0x99FFFFFF))), CircleShape))
         Row(Modifier.fillMaxSize()) {
             val under = (center / cell).toInt().coerceIn(0, 4)
             filled.indices.forEach { i ->
                 val s by animateFloatAsState(if (i == under) 1f + .16f * press else 1f, spring(.5f, 500f), label = "icon")
                 Box(Modifier.weight(1f).fillMaxHeight(), Alignment.Center) {
-                    Icon(if (i == under) filled[i] else outline[i], null, Modifier.size(28.dp).scale(s), Color.White)
+                    Icon(if (i == under) filled[i] else outline[i], null, Modifier.size(27.dp).scale(s), Color.White.copy(alpha = if (i == under) 1f else .76f))
                 }
             }
         }

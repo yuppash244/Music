@@ -1,7 +1,7 @@
 name: Verify Android build
 on:
   push:
-    branches: [fix/lyrics-and-auto-library-refresh]
+    branches: [fix/lyrics-and-auto-library-refresh, fix/player-morph-left-glass-ui]
   workflow_dispatch:
 permissions:
   contents: read

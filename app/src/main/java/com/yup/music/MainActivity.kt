@@ -197,7 +197,10 @@ fun App() {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (Stage.covered) 0f else 1f }.nestedScroll(scroll)) {
             AnimatedContent(tab, transitionSpec = {
                 val dir = if (targetState > initialState) 1 else -1
-                (slideInHorizontally(spring(.85f, 300f)) { it / 4 * dir } + fadeIn()) togetherWith fadeOut(tween(120))
+                (slideInHorizontally(spring(dampingRatio = .86f, stiffness = 360f)) { it / 3 * dir } +
+                    fadeIn(tween(220)) + scaleIn(spring(dampingRatio = .86f, stiffness = 360f), initialScale = .975f)) togetherWith
+                    (slideOutHorizontally(tween(170)) { -it / 6 * dir } +
+                    fadeOut(tween(140)) + scaleOut(tween(170), targetScale = .985f))
             }, label = "tab") { page ->
                 saved.SaveableStateProvider(page) { when (page) {
                     0 -> Home(pad, allowed) { ask.launch(permission) }
@@ -219,38 +222,87 @@ fun App() {
                         }
                     }
                     2 -> Effects(pad)
-                    else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad)) {
-                        Text("Settings", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                        UpdateCard()
-                        Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Use my photo", Modifier.press { photoPick.launch("image/*") }.glass(20, .4f).padding(horizontal = 18.dp, vertical = 12.dp), Color.White)
-                            if (Wall.version >= 0 && Wall.file(c).exists()) Text("Remove photo",
-                                Modifier.press { Wall.file(c).delete(); Wall.version++ }.glass(20, .1f).padding(horizontal = 18.dp, vertical = 12.dp), Color.White)
+                    else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Column {
+                            Text("Settings", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold,
+                                letterSpacing = (-.7).sp)
+                            Text("Make Music feel like yours", color = Color(0xAAFFFFFF), fontSize = 14.sp,
+                                modifier = Modifier.padding(top = 3.dp))
                         }
-                        LazyRow(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            itemsIndexed(LOOKS) { i, l ->
-                                Box(Modifier.press { Looks.set(c, i); Wall.file(c).delete(); Wall.version++ }.clip(RoundedCornerShape(18.dp)).background(l.brush)
-                                    .border(if (l == look) 3.dp else 1.dp, Color(0x99FFFFFF), RoundedCornerShape(18.dp)).padding(horizontal = 18.dp, vertical = 24.dp)) {
-                                    Text(l.name, color = Color.White)
+                        Column(Modifier.fillMaxWidth().glass(30, .13f).padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("APP & UPDATES", color = Color(0xBFFFFFFF), fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                            UpdateCard()
+                        }
+                        Column(Modifier.fillMaxWidth().glass(30, .13f).padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("YOUR BACKGROUND", color = Color(0xBFFFFFFF), fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Choose photo", Modifier.press { photoPick.launch("image/*") }
+                                    .glass(20, .3f).padding(horizontal = 16.dp, vertical = 12.dp), Color.White)
+                                if (Wall.file(c).exists()) Text("Remove photo",
+                                    Modifier.press { Wall.file(c).delete(); Wall.version++ }
+                                        .glass(20, .1f).padding(horizontal = 16.dp, vertical = 12.dp), Color.White)
+                            }
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                itemsIndexed(LOOKS) { i, l ->
+                                    val selected = l == look
+                                    Column(Modifier.width(112.dp).press {
+                                        Looks.set(c, i); Wall.file(c).delete(); Wall.version++
+                                    }.clip(RoundedCornerShape(20.dp)).background(l.brush)
+                                        .border(if (selected) 2.dp else 1.dp,
+                                            if (selected) Color.White else Color(0x55FFFFFF),
+                                            RoundedCornerShape(20.dp)).padding(12.dp)) {
+                                        Box(Modifier.fillMaxWidth().height(54.dp), Alignment.Center) {
+                                            if (selected) Icon(Icons.Rounded.CheckCircle, null, tint = Color.White)
+                                        }
+                                        Text(l.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    }
                                 }
                             }
                         }
-                        Text("Accent color", color = accent, modifier = Modifier.padding(top = 20.dp))
-                        listOf(0xFFFF3B5C, 0xFFFF6B35, 0xFFFFB020, 0xFFFFE14D, 0xFFA8E063, 0xFF1ED760, 0xFF00C9A7, 0xFF22D3EE, 0xFF3B9EFF,
-                            0xFF5B7CFA, 0xFF8B5CF6, 0xFFC45CFF, 0xFFFF5CC8, 0xFFFF8FA3, 0xFFC9A27E, 0xFF9CA3AF, 0xFFE5E7EB, 0xFFB91C4B).chunked(6).forEach { row ->
-                            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                row.forEach { v ->
-                                    val color = Color(v)
-                                    Box(Modifier.size(40.dp).press { swatch = color.toArgb(); prefs.edit().putInt("swatch", swatch).apply() }
-                                        .clip(CircleShape).background(color).border(if (accent == color) 3.dp else 0.dp, if (accent == color) Color.White else Color.Transparent, CircleShape))
+                        Column(Modifier.fillMaxWidth().glass(30, .13f).padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("ACCENT COLOR", color = Color(0xBFFFFFFF), fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                            listOf(0xFFFF3B5C, 0xFFFF6B35, 0xFFFFB020, 0xFFFFE14D, 0xFFA8E063, 0xFF1ED760,
+                                0xFF00C9A7, 0xFF22D3EE, 0xFF3B9EFF, 0xFF5B7CFA, 0xFF8B5CF6, 0xFFC45CFF,
+                                0xFFFF5CC8, 0xFFFF8FA3, 0xFFC9A27E, 0xFF9CA3AF, 0xFFE5E7EB, 0xFFB91C4B)
+                                .chunked(6).forEach { colors ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        colors.forEach { v ->
+                                            val color = Color(v)
+                                            val selected = accent == color
+                                            Box(Modifier.size(38.dp).press {
+                                                swatch = color.toArgb()
+                                                prefs.edit().putInt("swatch", swatch).apply()
+                                            }.clip(CircleShape).background(color).border(
+                                                if (selected) 3.dp else 0.dp,
+                                                if (selected) Color.White else Color.Transparent, CircleShape))
+                                        }
+                                    }
                                 }
-                            }
+                            Text("Custom hue", color = Color(0xCCFFFFFF), fontSize = 13.sp)
+                            Slider(hue, { hue = it; swatch = 0; prefs.edit().putInt("swatch", 0).apply()
+                                prefs.edit().putFloat("blue", it).apply() }, valueRange = 0f..360f)
                         }
-                        Slider(hue, { hue = it; swatch = 0; prefs.edit().putInt("swatch", 0).apply(); prefs.edit().putFloat("blue", it).apply() }, valueRange = 0f..360f)
-                        Text("Liquid Glass: clear to tinted", color = Color.White, modifier = Modifier.padding(top = 16.dp))
-                        Slider(Glass.tint, { Glass.tint = it; prefs.edit().putFloat("tint", it).apply() })
-                        Toggle("Lock dock in place", locked) { locked = it; prefs.edit().putBoolean("locked", it).apply() }
-                        Text("Unlock it, then drag it up or down to move it.", color = Color(0xAAFFFFFF))
+                        Column(Modifier.fillMaxWidth().glass(30, .13f).padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("LIQUID GLASS", color = Color(0xBFFFFFFF), fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                            Text("Glass tint", color = Color.White, fontSize = 14.sp)
+                            Slider(Glass.tint, { Glass.tint = it; prefs.edit().putFloat("tint", it).apply() })
+                            Divider(color = Color(0x33FFFFFF))
+                            Toggle("Lock dock in place", locked) {
+                                locked = it; prefs.edit().putBoolean("locked", it).apply()
+                            }
+                            Text("Unlock the dock to drag it to the top or bottom of the screen.",
+                                color = Color(0xAAFFFFFF), fontSize = 12.sp)
+                        }
+                        Spacer(Modifier.height(24.dp))
                     }
                 } }
             }
@@ -258,13 +310,15 @@ fun App() {
             AnimatedVisibility(
                 visible = song != null && !small && !dockTop,
                 enter = slideInVertically(
-                    animationSpec = spring(dampingRatio = .78f, stiffness = 360f),
-                    initialOffsetY = { it / 2 }
-                ) + fadeIn(tween(220)) + scaleIn(spring(.78f, 360f), initialScale = .94f),
+                    animationSpec = spring(dampingRatio = .72f, stiffness = 330f),
+                    initialOffsetY = { it }
+                ) + fadeIn(tween(240)) + scaleIn(spring(dampingRatio = .78f, stiffness = 330f), initialScale = .90f),
                 exit = slideOutVertically(
-                    animationSpec = spring(dampingRatio = .82f, stiffness = 420f),
-                    targetOffsetY = { it + 42 }
-                ) + fadeOut(tween(130)) + scaleOut(tween(180), targetScale = .92f),
+                    animationSpec = spring(dampingRatio = .78f, stiffness = 390f),
+                    targetOffsetY = { it + 58 }
+                ) + fadeOut(tween(170)) + scaleOut(
+                    spring(dampingRatio = .72f, stiffness = 420f), targetScale = .38f
+                ),
                 modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 14.dp, vertical = 108.dp)
             ) {
                 song?.let { current ->
@@ -287,8 +341,14 @@ fun App() {
                             Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Color.White)
                         }
                         IconButton(onClick = { Player.toggle(c) }) {
-                            Icon(if (Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            AnimatedContent(Player.playing, label = "mini-play-state",
+                            transitionSpec = {
+                                (scaleIn(spring(dampingRatio = .58f, stiffness = 520f), initialScale = .55f) + fadeIn(tween(100))) togetherWith
+                                    (scaleOut(tween(90), targetScale = .7f) + fadeOut(tween(80)))
+                            }) { playing ->
+                            Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 "Play or pause", tint = Color.White, modifier = Modifier.size(27.dp))
+                        }
                         }
                         IconButton(onClick = { Player.step(c, 1) }) {
                             Icon(Icons.Rounded.SkipNext, "Next", tint = Color.White)

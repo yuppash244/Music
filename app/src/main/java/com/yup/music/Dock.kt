@@ -119,7 +119,10 @@ fun Dock(
                             scaleY = .78f + .22f * playerProgress
                         }.shadow(10.dp, CircleShape).clip(CircleShape)
                             .border(1.dp, Color(0xCCFFFFFF), CircleShape), contentAlignment = Alignment.Center) {
-                            Cover(song.uri, Modifier.fillMaxSize(), 23)
+                            Cover(song.uri, Modifier.fillMaxSize().graphicsLayer {
+                                scaleX = if (Player.playing) pulse.value else 1f
+                                scaleY = if (Player.playing) pulse.value else 1f
+                            }, 23)
                             Box(Modifier.align(Alignment.BottomEnd).size(19.dp)
                                 .background(Color(0xDD171820), CircleShape)
                                 .border(1.dp, Color(0x99FFFFFF), CircleShape), contentAlignment = Alignment.Center) {
@@ -133,9 +136,18 @@ fun Dock(
                     val s by animateFloatAsState(if (i == tab) 1.08f + .1f * press else 1f,
                         spring(.5f, 500f), label = "dock-icon")
                     Box(Modifier.weight(1f).fillMaxHeight(), Alignment.Center) {
-                        Icon(if (i == tab) filled[i] else outline[i], null,
-                            Modifier.size(27.dp).scale(s),
-                            Color.White.copy(alpha = if (i == tab) 1f else .76f))
+                        AnimatedContent(
+                            targetState = i == tab,
+                            transitionSpec = {
+                                (scaleIn(spring(dampingRatio = .62f, stiffness = 520f), initialScale = .55f) + fadeIn(tween(110))) togetherWith
+                                    (scaleOut(tween(100), targetScale = .7f) + fadeOut(tween(90)))
+                            },
+                            label = "dock-icon-state"
+                        ) { selected ->
+                            Icon(if (selected) filled[i] else outline[i], null,
+                                Modifier.size(27.dp).scale(s),
+                                Color.White.copy(alpha = if (selected) 1f else .76f))
+                        }
                     }
                 }
             }

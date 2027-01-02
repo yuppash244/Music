@@ -64,26 +64,67 @@ fun Home(pad: PaddingValues, allowed: Boolean, ask: () -> Unit) {
     val c = LocalContext.current
     val a = MaterialTheme.colorScheme.primary
     val all = Player.music()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        item { Header("Music") }
+    val featured = Player.songs.getOrNull(Player.index) ?: all.firstOrNull()?.let { Player.songs.getOrNull(it) }
+    val scope = rememberCoroutineScope()
+    val heroScale by animateFloatAsState(
+        if (Player.playing) 1.025f else 1f,
+        spring(dampingRatio = .82f, stiffness = 150f),
+        label = "home-hero-art"
+    )
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { Header("Listen Now") }
         if (Updater.newer > 0) item {
-            val scope = rememberCoroutineScope()
-            Text("Update ready. Tap to install. ${Updater.status}", Modifier.fillMaxWidth().press { scope.launch { Updater.update(c) } }.glass(30, .4f).padding(16.dp), Color.White)
+            Text("Update ready. Tap to install. ${Updater.status}",
+                Modifier.fillMaxWidth().press { scope.launch { Updater.update(c) } }
+                    .glass(30, .4f).padding(16.dp), Color.White)
         }
         item {
-            Row(Modifier.fillMaxWidth().height(140.dp).press { if (all.isNotEmpty()) { Player.queue = all.shuffled(); Player.play(c, Player.queue[0]) } }
-                .clip(RoundedCornerShape(40.dp)).background(Brush.linearGradient(listOf(Color(0xFF14183D), a, Color(0xFF9B5CFF))))
-                .glass(40, .04f).padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Good vibes only", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text("Shuffle ${all.size} songs", color = Color(0xCCFFFFFF))
+            Row(
+                Modifier.fillMaxWidth().height(194.dp)
+                    .press {
+                        if (featured != null) Player.play(c, Player.songs.indexOfFirst { it.uri == featured.uri }.coerceAtLeast(0))
+                        else if (all.isNotEmpty()) { Player.queue = all.shuffled(); Player.play(c, Player.queue[0]) }
+                    }
+                    .clip(RoundedCornerShape(32.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF11152C), a.copy(alpha = .92f), Color(0xFF6448A8))))
+                    .padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                    Text("YOUR MUSIC", color = Color(0xCCFFFFFF), fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                    Spacer(Modifier.height(9.dp))
+                    Text(featured?.title ?: "Your library",
+                        color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(featured?.artist ?: "${all.size} songs ready to play",
+                        color = Color(0xD9FFFFFF), fontSize = 13.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 4.dp))
+                    Spacer(Modifier.height(12.dp))
+                    Row(Modifier.glass(24, .24f).padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.PlayArrow, null, Modifier.size(17.dp), Color.White)
+                        Text("Play now", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
-                Box(Modifier.size(52.dp).glass(26, .35f), Alignment.Center) { Icon(Icons.Rounded.PlayArrow, "Shuffle", Modifier.size(32.dp), Color.White) }
+                if (featured != null) {
+                    Cover(featured.uri, Modifier.size(116.dp).graphicsLayer {
+                        scaleX = heroScale
+                        scaleY = heroScale
+                        rotationZ = -3f
+                    }, 24)
+                } else {
+                    Box(Modifier.size(92.dp).glass(30, .25f), Alignment.Center) {
+                        Icon(Icons.Rounded.MusicNote, null, Modifier.size(42.dp), Color.White)
+                    }
+                }
             }
             if (!allowed) Button(ask) { Text("Allow access to your music") }
-            Text("Songs", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 20.dp))
+            Text("Your songs", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 12.dp, bottom = 2.dp))
         }
-        items(all) { SongRow(it, all) }
+        items(all, key = { it }) { SongRow(it, all) }
     }
 }
 
@@ -92,36 +133,92 @@ fun Library(pad: PaddingValues) {
     var mode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("Albums") }
     var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     BackHandler(open != null) { open = null }
-    val songs = Player.songs.filter { !it.call }
+    val indexed = Player.songs.withIndex().filter { !it.value.call }
     val calls = Player.songs.indices.filter { Player.songs[it].call }
-    fun key(s: Song) = if (mode == "Albums") s.album else s.artist
-    AnimatedContent(open, label = "lib", transitionSpec = { (fadeIn(spring(dampingRatio = .82f, stiffness = 300f)) + scaleIn(spring(.82f, 300f), initialScale = .92f)) togetherWith fadeOut(tween(120)) }) { group ->
+    fun groupName(song: Song) = if (mode == "Albums") song.album else song.artist
+    val groups = indexed.groupBy { groupName(it.value) }.toList().sortedBy { it.first.lowercase() }
+    AnimatedContent(open, label = "library-detail",
+        transitionSpec = {
+            (fadeIn(spring(dampingRatio = .82f, stiffness = 300f)) +
+                scaleIn(spring(dampingRatio = .82f, stiffness = 300f), initialScale = .94f)) togetherWith
+                (fadeOut(tween(130)) + scaleOut(tween(130), targetScale = .98f))
+        }) { group ->
         if (group != null) {
-            val ids = songs.indices.filter { key(songs[it]) == group }
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
-                item { IconButton({ open = null }) { Icon(Icons.Rounded.ArrowBack, "Back", tint = Color.White) }; Header(group) }
-                items(ids) { SongRow(it, ids) }
+            val tracks = indexed.filter { groupName(it.value) == group }
+            val queue = tracks.map { it.index }
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton({ open = null }) { Icon(Icons.Rounded.ArrowBack, "Back", tint = Color.White) }
+                        Text("LIBRARY", color = Color(0xAAFFFFFF), fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                    }
+                    Text(group, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(bottom = 8.dp))
+                    Text("${tracks.size} songs", color = Color(0xAAFFFFFF), fontSize = 13.sp)
+                }
+                items(tracks, key = { it.value.uri.toString() }) { track -> SongRow(track.index, queue) }
             }
-        } else LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = pad,
-            horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            item(span = { GridItemSpan(2) }) {
-                Column {
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                Column(Modifier.padding(start = 20.dp, end = 20.dp, top = pad.calculateTopPadding(), bottom = 12.dp)) {
                     Header("Library")
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        listOf("Albums", "Artists", "Calls").forEach {
-                            Text(it, Modifier.press { mode = it }.glass(20, if (mode == it) .3f else .08f).padding(horizontal = 20.dp, vertical = 10.dp), Color.White)
+                    Row(Modifier.fillMaxWidth().glass(28, .12f).padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf("Albums", "Artists", "Calls").forEach { choice ->
+                            val selected = mode == choice
+                            Box(Modifier.weight(1f).clip(RoundedCornerShape(22.dp))
+                                .background(if (selected) Color.White.copy(alpha = .20f) else Color.Transparent)
+                                .press { mode = choice }.padding(vertical = 11.dp), Alignment.Center) {
+                                Text(choice, color = Color.White, fontSize = 13.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                            }
                         }
                     }
+                    Text(when (mode) {
+                        "Calls" -> "Recordings"
+                        "Artists" -> "${groups.size} artists"
+                        else -> "${groups.size} albums"
+                    }, color = Color(0xAAFFFFFF), fontSize = 13.sp, modifier = Modifier.padding(top = 14.dp))
                 }
-            }
-            if (mode == "Calls") {
-                item(span = { GridItemSpan(2) }) { Text(if (calls.isEmpty()) "No call recordings found" else "Call recordings", color = Color.White) }
-                items(calls, span = { GridItemSpan(2) }) { SongRow(it, calls) }
-            } else items(songs.groupBy { key(it) }.toList()) { (name, list) ->
-                Column(Modifier.press { open = name }.glass(36, .08f).padding(10.dp)) {
-                    Cover(list[0].uri, Modifier.fillMaxWidth().aspectRatio(1f), if (mode == "Artists") 100 else 28)
-                    Text(name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(top = 8.dp))
-                    Text("${list.size} songs", color = Color(0x99FFFFFF), fontSize = 12.sp)
+                if (mode == "Calls") {
+                    if (calls.isEmpty()) Box(Modifier.fillMaxSize(), Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Rounded.MicNone, null, Modifier.size(42.dp), Color(0x99FFFFFF))
+                            Text("No call recordings found", color = Color(0xCCFFFFFF),
+                                modifier = Modifier.padding(top = 10.dp))
+                        }
+                    } else LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 150.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(calls, key = { Player.songs[it].uri.toString() }) { SongRow(it, calls) }
+                    }
+                } else if (groups.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Rounded.LibraryMusic, null, Modifier.size(48.dp), Color(0x99FFFFFF))
+                            Text("Your library is waiting", color = Color.White, fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+                            Text("Add music to your device to see it here", color = Color(0xAAFFFFFF),
+                                fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
+                        }
+                    }
+                } else LazyVerticalGrid(GridCells.Fixed(2), contentPadding = PaddingValues(
+                    start = 20.dp, end = 20.dp, bottom = 150.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    items(groups, key = { it.first }) { (name, tracks) ->
+                        Column(Modifier.press { open = name }) {
+                            Box(Modifier.fillMaxWidth().aspectRatio(1f).shadow(14.dp, RoundedCornerShape(24.dp))
+                                .clip(RoundedCornerShape(24.dp))) {
+                                Cover(tracks.first().value.uri, Modifier.fillMaxSize(), 24)
+                                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(54.dp)
+                                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xAA000000)))))
+                            }
+                            Text(name, color = Color.White, fontWeight = FontWeight.SemiBold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 8.dp))
+                            Text("${tracks.size} songs", color = Color(0x99FFFFFF), fontSize = 12.sp)
+                        }
+                    }
                 }
             }
         }

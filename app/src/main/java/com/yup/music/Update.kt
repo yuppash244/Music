@@ -40,8 +40,20 @@ object Updater {
                 JSONObject(open("https://api.github.com/repos/yuppash244/Music/releases/latest").getInputStream().bufferedReader().use { it.readText() })
             }
         }.onSuccess {
-            val build = it.getString("tag_name").substringAfter("build-").toIntOrNull() ?: 0
-            link = it.getJSONArray("assets").getJSONObject(0).getString("browser_download_url")
+            val tag = it.optString("tag_name")
+            val build = Regex("""build-(\d+)""", RegexOption.IGNORE_CASE)
+                .find(tag)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+            val assets = it.optJSONArray("assets")
+            val apk = assets?.let { list ->
+                (0 until list.length()).map { index -> list.optJSONObject(index) }
+                    .filterNotNull()
+                    .firstOrNull { asset ->
+                        asset.optString("name").endsWith(".apk", ignoreCase = true) &&
+                            asset.optString("browser_download_url").startsWith("https://")
+                    }
+            }
+            check(build > 0 && apk != null) { "Release does not contain a valid versioned APK" }
+            link = apk.getString("browser_download_url")
             newer = if (build > installed(c)) build else 0
             status = if (newer > 0) "Build $newer is ready" else "You have the latest version"
         }.onFailure { status = "Couldn’t check. Try again later." }
@@ -51,14 +63,17 @@ object Updater {
         if (busy || link.isEmpty()) return
         busy = true
         val file = File(c.cacheDir, "update.apk")
-        runCatching {
+        val partial = File(c.cacheDir, "update.apk.part")
+        try {
+            status = "Preparing update…"
             withContext(Dispatchers.IO) {
+                partial.delete()
                 val connection = open(link)
-                val total = connection.contentLength
-                var done = 0
+                val total = connection.contentLengthLong
+                var done = 0L
                 connection.getInputStream().use { input ->
-                    file.outputStream().use { out ->
-                        val part = ByteArray(32 * 1024)
+                    partial.outputStream().buffered().use { out ->
+                        val part = ByteArray(64 * 1024)
                         while (true) {
                             val n = input.read(part)
                             if (n < 0) break
@@ -68,14 +83,19 @@ object Updater {
                         }
                     }
                 }
-                check(total <= 0 || done == total)
+                check(done > 0L && (total <= 0L || done == total)) { "Incomplete APK download" }
+                check(partial.renameTo(file)) { "Could not finalize APK download" }
             }
             val uri = FileProvider.getUriForFile(c, "com.yup.music.files", file)
             c.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
             status = "Tap Install to finish"
-        }.onFailure { status = "Download failed. Try again." }
-        busy = false
+        } catch (error: Exception) {
+            partial.delete()
+            status = "Update failed. Check your connection and try again."
+        } finally {
+            busy = false
+        }
     }
 }
 

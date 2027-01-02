@@ -92,7 +92,16 @@ private fun Artwork(uri: Uri, area: State<Rect>, lyrics: Boolean, morph: State<F
             val fade = (full.value * (1f - morph.value)).coerceIn(0f, 1f)
             if (fade > .01f) drawRect(Brush.verticalGradient(.55f to Color.Black, 1f to Color.Black.copy(alpha = 1f - fade)), blendMode = BlendMode.DstIn)
         }) {
-            Crossfade(picture, animationSpec = tween(600), label = "art") { p ->
+            AnimatedContent(
+                targetState = picture,
+                transitionSpec = {
+                    (fadeIn(tween(260)) + slideInHorizontally(tween(320)) { it / 10 } +
+                        scaleIn(spring(dampingRatio = .82f, stiffness = 280f), initialScale = .94f)) togetherWith
+                        (fadeOut(tween(190)) + slideOutHorizontally(tween(260)) { -it / 12 } +
+                            scaleOut(tween(220), targetScale = 1.035f))
+                },
+                label = "artwork-track-transition"
+            ) { p ->
                 if (p == null) Cover(uri, Modifier.fillMaxSize(), 0)
                 else Image(p, null, Modifier.fillMaxSize().graphicsLayer {
                     val k = drift.value * full.value
@@ -244,8 +253,18 @@ fun Now(pull: (Float) -> Unit, release: () -> Unit) {
             Spacer(Modifier.height(20.dp))
             AnimatedVisibility(!showLyrics) {
                 Column(Modifier.fillMaxWidth()) {
-                    Text(song.title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(song.artist, color = Color(0xAAFFFFFF), maxLines = 1)
+                    AnimatedContent(song.title, label = "track-title",
+                        transitionSpec = {
+                            (fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 }) togetherWith
+                                (fadeOut(tween(120)) + slideOutVertically(tween(160)) { -it / 3 })
+                        }) { title ->
+                        Text(title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    AnimatedContent(song.artist, label = "track-artist",
+                        transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) }) { artist ->
+                        Text(artist, color = Color(0xAAFFFFFF), maxLines = 1)
+                    }
                 }
             }
             Progress(position)

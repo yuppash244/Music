@@ -64,7 +64,7 @@ fun Home(pad: PaddingValues, allowed: Boolean, ask: () -> Unit) {
     val c = LocalContext.current
     val a = MaterialTheme.colorScheme.primary
     val all = Player.music()
-    val featured = Player.songs.getOrNull(Player.index) ?: all.firstOrNull()
+    val featured = Player.songs.getOrNull(Player.index) ?: all.firstOrNull()?.let { Player.songs.getOrNull(it) }
     val scope = rememberCoroutineScope()
     val heroScale by animateFloatAsState(
         if (Player.playing) 1.025f else 1f,
@@ -124,7 +124,7 @@ fun Home(pad: PaddingValues, allowed: Boolean, ask: () -> Unit) {
             Text("Your songs", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = 12.dp, bottom = 2.dp))
         }
-        items(all, key = { it }) { SongRow(Player.songs.indexOf(it), all) }
+        items(all, key = { it }) { SongRow(it, all) }
     }
 }
 

@@ -265,9 +265,11 @@ fun App() {
                     initialOffsetY = { it }
                 ) + fadeIn(tween(240)) + scaleIn(spring(dampingRatio = .78f, stiffness = 330f), initialScale = .90f),
                 exit = slideOutVertically(
-                    animationSpec = spring(dampingRatio = .82f, stiffness = 440f),
-                    targetOffsetY = { it / 2 }
-                ) + fadeOut(tween(150)) + scaleOut(tween(190), targetScale = .94f),
+                    animationSpec = spring(dampingRatio = .78f, stiffness = 390f),
+                    targetOffsetY = { it + 58.dp.roundToPx() }
+                ) + fadeOut(tween(170)) + scaleOut(
+                    spring(dampingRatio = .72f, stiffness = 420f), targetScale = .38f
+                ),
                 modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 14.dp, vertical = 108.dp)
             ) {
                 song?.let { current ->

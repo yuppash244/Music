@@ -26,8 +26,12 @@ adb shell input tap $X $Y; shot 2_playing 4
 adb shell input tap 250 $((B-250)); shot 3_player 4
 adb shell input swipe 360 800 360 250 250; shot 4_lyrics 4
 adb shell input keyevent 4; sleep 2
-i=5; for x in 225 360 628; do adb shell input tap $x $((B-122)); shot ${i}_tab 3; i=$((i+1)); done
-adb shell cmd statusbar expand-notifications; shot 8_notification 4
+i=5; for x in 628 494 225 360; do adb shell input tap $x $((B-122)); shot ${i}_tab 5; i=$((i+1)); done
+adb shell am force-stop com.yup.music
+adb shell am start -W -n com.yup.music/.MainActivity
+shot 9_reopened 8
+adb shell input tap $X $Y; sleep 3
+adb shell cmd statusbar expand-notifications; shot x_notification 4
 adb shell cmd statusbar collapse
 adb shell monkey -p com.yup.music --throttle 80 --pct-syskeys 0 -s 7 1500 > shots/monkey.txt 2>&1
 adb logcat -d -b crash > shots/crash.txt

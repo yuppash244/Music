@@ -66,7 +66,7 @@ fun Home(pad: PaddingValues, allowed: Boolean, ask: () -> Unit) {
         item { Header("Music") }
         if (Updater.newer > 0) item {
             val scope = rememberCoroutineScope()
-            Text("Update ready. Tap to install. ${Updater.status}", Modifier.fillMaxWidth().press { scope.launch { Updater.update(c) } }.glass(30, .4f).padding(16.dp), Color.White)
+            Text(if (Updater.status.startsWith("Build")) "${Updater.status}. Tap to update." else Updater.status, Modifier.fillMaxWidth().press { scope.launch { Updater.update(c) } }.glass(30, .4f).padding(16.dp), Color.White)
         }
         item {
             Row(Modifier.fillMaxWidth().height(140.dp).press { if (all.isNotEmpty()) { Player.queue = all.shuffled(); Player.play(c, Player.queue[0]) } }
@@ -108,7 +108,7 @@ fun Library(pad: PaddingValues) {
                     Header("Library")
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         listOf("Albums", "Artists", "Calls").forEach {
-                            Text(it, Modifier.press { mode = it }.glass(20, if (mode == it) .3f else .08f).padding(horizontal = 20.dp, vertical = 10.dp), Color.White)
+                            Text(it, Modifier.press { mode = it }.glass(20, if (mode == it) .3f else .08f).padding(horizontal = 18.dp, vertical = 10.dp), Color.White, maxLines = 1)
                         }
                     }
                 }

@@ -120,7 +120,7 @@ fun Modifier.frost(r: Int, solid: Float, lift: Float): Modifier = composed {
 }
 
 fun Modifier.glass(r: Int = 28, fill: Float = .14f) = frost(r, 1f, fill * .6f)
-fun Modifier.liquid(r: Int, zoom: Float = 1f) = frost(r, .78f + Glass.tint * .2f, .07f)
+fun Modifier.liquid(r: Int, zoom: Float = 1f) = frost(r, .95f + Glass.tint * .05f, .07f)
 
 // cheap glass for long lists: it does not sample the wallpaper, so scrolling stays fast
 fun Modifier.tile(r: Int, strength: Float): Modifier = clip(RoundedCornerShape(r.dp))

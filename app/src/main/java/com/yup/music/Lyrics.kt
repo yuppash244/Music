@@ -74,7 +74,7 @@ fun LyricsView(text: String, position: () -> Int, status: String, offset: Int, s
                     color = color, fontSize = 25.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
             }
         }
-        Row(Modifier.align(Alignment.BottomCenter).padding(10.dp).glass(30, .5f).padding(horizontal = 6.dp)) {
+        if (lines.any { it.first != null }) Row(Modifier.align(Alignment.BottomCenter).padding(10.dp).glass(30, .5f).padding(horizontal = 6.dp)) {
             TextButton({ shift(offset - 500) }) { Text("Earlier", color = Color.White, fontSize = 13.sp) }
             TextButton({ shift(offset + 500) }) { Text("Later", color = Color.White, fontSize = 13.sp) }
             TextButton(another) { Text("Other version", color = Color.White, fontSize = 13.sp) }

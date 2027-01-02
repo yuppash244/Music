@@ -197,7 +197,10 @@ fun App() {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (Stage.covered) 0f else 1f }.nestedScroll(scroll)) {
             AnimatedContent(tab, transitionSpec = {
                 val dir = if (targetState > initialState) 1 else -1
-                (slideInHorizontally(spring(.85f, 300f)) { it / 4 * dir } + fadeIn()) togetherWith fadeOut(tween(120))
+                (slideInHorizontally(spring(dampingRatio = .86f, stiffness = 360f)) { it / 3 * dir } +
+                    fadeIn(tween(220)) + scaleIn(spring(dampingRatio = .86f, stiffness = 360f), initialScale = .975f)) togetherWith
+                    (slideOutHorizontally(tween(170)) { -it / 6 * dir } +
+                    fadeOut(tween(140)) + scaleOut(tween(170), targetScale = .985f))
             }, label = "tab") { page ->
                 saved.SaveableStateProvider(page) { when (page) {
                     0 -> Home(pad, allowed) { ask.launch(permission) }
@@ -258,13 +261,13 @@ fun App() {
             AnimatedVisibility(
                 visible = song != null && !small && !dockTop,
                 enter = slideInVertically(
-                    animationSpec = spring(dampingRatio = .78f, stiffness = 360f),
-                    initialOffsetY = { it / 2 }
-                ) + fadeIn(tween(220)) + scaleIn(spring(.78f, 360f), initialScale = .94f),
+                    animationSpec = spring(dampingRatio = .72f, stiffness = 330f),
+                    initialOffsetY = { it }
+                ) + fadeIn(tween(240)) + scaleIn(spring(dampingRatio = .78f, stiffness = 330f), initialScale = .90f),
                 exit = slideOutVertically(
-                    animationSpec = spring(dampingRatio = .82f, stiffness = 420f),
-                    targetOffsetY = { it + 42 }
-                ) + fadeOut(tween(130)) + scaleOut(tween(180), targetScale = .92f),
+                    animationSpec = spring(dampingRatio = .82f, stiffness = 440f),
+                    targetOffsetY = { it / 2 }
+                ) + fadeOut(tween(150)) + scaleOut(tween(190), targetScale = .94f),
                 modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 14.dp, vertical = 108.dp)
             ) {
                 song?.let { current ->
@@ -287,8 +290,14 @@ fun App() {
                             Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Color.White)
                         }
                         IconButton(onClick = { Player.toggle(c) }) {
-                            Icon(if (Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            AnimatedContent(Player.playing, label = "mini-play-state",
+                            transitionSpec = {
+                                (scaleIn(spring(dampingRatio = .58f, stiffness = 520f), initialScale = .55f) + fadeIn(tween(100))) togetherWith
+                                    (scaleOut(tween(90), targetScale = .7f) + fadeOut(tween(80)))
+                            }) { playing ->
+                            Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 "Play or pause", tint = Color.White, modifier = Modifier.size(27.dp))
+                        }
                         }
                         IconButton(onClick = { Player.step(c, 1) }) {
                             Icon(Icons.Rounded.SkipNext, "Next", tint = Color.White)

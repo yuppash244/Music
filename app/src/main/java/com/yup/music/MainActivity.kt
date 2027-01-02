@@ -2,6 +2,9 @@ package com.yup.music
 
 import android.Manifest
 import android.content.ContentUris
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -132,13 +135,36 @@ fun App() {
     var allowed by remember { mutableStateOf(c.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
     LaunchedEffect(Unit) { if (!allowed) ask.launch(permission) }
-    LaunchedEffect(allowed) { if (allowed && !Player.playing) run {
+    val refreshLibrary: suspend () -> Unit = {
         val found = withContext(Dispatchers.IO) { scan(c) }
-        val current = Player.songs.getOrNull(Player.index)?.uri
+        val currentUri = Player.songs.getOrNull(Player.index)?.uri
+        val oldQueueUris = Player.queue.mapNotNull { Player.songs.getOrNull(it)?.uri }
         Player.songs = found
-        Player.index = found.indexOfFirst { it.uri == current }.coerceAtLeast(0)
-        Player.queue = emptyList()
-    } }
+        val currentIndex = found.indexOfFirst { it.uri == currentUri }
+        if (currentIndex >= 0) Player.index = currentIndex
+        else if (found.isNotEmpty()) Player.index = Player.index.coerceIn(found.indices)
+        Player.queue = oldQueueUris.mapNotNull { uri -> found.indexOfFirst { it.uri == uri }.takeIf { it >= 0 } }
+    }
+    LaunchedEffect(allowed) { if (allowed) refreshLibrary() }
+    DisposableEffect(allowed) {
+        if (!allowed) return@DisposableEffect onDispose { }
+        val handler = Handler(Looper.getMainLooper())
+        val scope = kotlinx.coroutines.CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val refresh = Runnable { scope.launch { refreshLibrary() } }
+        val observer = object : ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) {
+                handler.removeCallbacks(refresh)
+                handler.postDelayed(refresh, 700)
+            }
+            override fun onChange(selfChange: Boolean, uri: Uri?) = onChange(selfChange)
+        }
+        c.contentResolver.registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, observer)
+        onDispose {
+            handler.removeCallbacks(refresh)
+            c.contentResolver.unregisterContentObserver(observer)
+            scope.cancel()
+        }
+    }
     LaunchedEffect(Unit) { Updater.check(c) }
     LaunchedEffect(Player.effect, Player.on, Player.playing) {
         var t = 0f

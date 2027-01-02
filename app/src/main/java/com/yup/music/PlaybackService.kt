@@ -20,7 +20,7 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         Player.restore(this)
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        session = MediaSession.Builder(this, Player.ensure(this)).setSessionActivity(open).build()
+        session = MediaSession.Builder(this, Player.ensure(this)).setSessionActivity(open).setBitmapLoader(CacheBitmapLoader(SmallArt())).build()
     }
 
     override fun onGetSession(info: MediaSession.ControllerInfo) = session
@@ -115,4 +115,21 @@ class PlaybackService : MediaSessionService() {
         session = null
         super.onDestroy()
     }
+}
+
+// decodes notification and lock screen art off the main thread, shrunk so a huge photo cannot exhaust memory
+private class SmallArt : androidx.media3.common.util.BitmapLoader {
+    private val pool = com.google.common.util.concurrent.MoreExecutors.listeningDecorator(java.util.concurrent.Executors.newSingleThreadExecutor())
+
+    override fun supportsMimeType(mimeType: String) = mimeType.startsWith("image/")
+    override fun decodeBitmap(data: ByteArray) = load { BitmapFactory.decodeByteArray(data, 0, data.size, it) }
+    override fun loadBitmap(uri: android.net.Uri) = load { BitmapFactory.decodeFile(uri.path, it) }
+
+    private fun load(decode: (BitmapFactory.Options) -> Bitmap?) = pool.submit(java.util.concurrent.Callable<Bitmap> {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        decode(o)
+        o.inSampleSize = maxOf(1, maxOf(o.outWidth, o.outHeight) / 400)
+        o.inJustDecodeBounds = false
+        requireNotNull(decode(o))
+    })
 }

@@ -64,26 +64,67 @@ fun Home(pad: PaddingValues, allowed: Boolean, ask: () -> Unit) {
     val c = LocalContext.current
     val a = MaterialTheme.colorScheme.primary
     val all = Player.music()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        item { Header("Music") }
+    val featured = Player.songs.getOrNull(Player.index) ?: all.firstOrNull()
+    val scope = rememberCoroutineScope()
+    val heroScale by animateFloatAsState(
+        if (Player.playing) 1.025f else 1f,
+        spring(dampingRatio = .82f, stiffness = 150f),
+        label = "home-hero-art"
+    )
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { Header("Listen Now") }
         if (Updater.newer > 0) item {
-            val scope = rememberCoroutineScope()
-            Text("Update ready. Tap to install. ${Updater.status}", Modifier.fillMaxWidth().press { scope.launch { Updater.update(c) } }.glass(30, .4f).padding(16.dp), Color.White)
+            Text("Update ready. Tap to install. ${Updater.status}",
+                Modifier.fillMaxWidth().press { scope.launch { Updater.update(c) } }
+                    .glass(30, .4f).padding(16.dp), Color.White)
         }
         item {
-            Row(Modifier.fillMaxWidth().height(140.dp).press { if (all.isNotEmpty()) { Player.queue = all.shuffled(); Player.play(c, Player.queue[0]) } }
-                .clip(RoundedCornerShape(40.dp)).background(Brush.linearGradient(listOf(Color(0xFF14183D), a, Color(0xFF9B5CFF))))
-                .glass(40, .04f).padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Good vibes only", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text("Shuffle ${all.size} songs", color = Color(0xCCFFFFFF))
+            Row(
+                Modifier.fillMaxWidth().height(194.dp)
+                    .press {
+                        if (featured != null) Player.play(c, Player.songs.indexOfFirst { it.uri == featured.uri }.coerceAtLeast(0))
+                        else if (all.isNotEmpty()) { Player.queue = all.shuffled(); Player.play(c, Player.queue[0]) }
+                    }
+                    .clip(RoundedCornerShape(32.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF11152C), a.copy(alpha = .92f), Color(0xFF6448A8))))
+                    .padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                    Text("YOUR MUSIC", color = Color(0xCCFFFFFF), fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                    Spacer(Modifier.height(9.dp))
+                    Text(featured?.title ?: "Your library",
+                        color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(featured?.artist ?: "${all.size} songs ready to play",
+                        color = Color(0xD9FFFFFF), fontSize = 13.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 4.dp))
+                    Spacer(Modifier.height(12.dp))
+                    Row(Modifier.glass(24, .24f).padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.PlayArrow, null, Modifier.size(17.dp), Color.White)
+                        Text("Play now", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
-                Box(Modifier.size(52.dp).glass(26, .35f), Alignment.Center) { Icon(Icons.Rounded.PlayArrow, "Shuffle", Modifier.size(32.dp), Color.White) }
+                if (featured != null) {
+                    Cover(featured.uri, Modifier.size(116.dp).graphicsLayer {
+                        scaleX = heroScale
+                        scaleY = heroScale
+                        rotationZ = -3f
+                    }, 24)
+                } else {
+                    Box(Modifier.size(92.dp).glass(30, .25f), Alignment.Center) {
+                        Icon(Icons.Rounded.MusicNote, null, Modifier.size(42.dp), Color.White)
+                    }
+                }
             }
             if (!allowed) Button(ask) { Text("Allow access to your music") }
-            Text("Songs", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 20.dp))
+            Text("Your songs", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 12.dp, bottom = 2.dp))
         }
-        items(all) { SongRow(it, all) }
+        items(all, key = { it }) { SongRow(Player.songs.indexOf(it), all) }
     }
 }
 

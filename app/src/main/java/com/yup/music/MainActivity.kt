@@ -270,7 +270,6 @@ fun App() {
                     )
                     val playerX by animateDpAsState(if (compact) 14.dp else 12.dp, spring(.78f, 380f), label = "player-x")
                     val playerLift by animateDpAsState(if (compact) 30.dp else 104.dp, spring(.78f, 340f), label = "player-y")
-                    val contentAlpha by animateFloatAsState(if (compact) 0f else 1f, tween(150, easing = FastOutSlowInEasing), label = "player-labels")
                     Box(
                         Modifier
                             .align(Alignment.BottomStart)

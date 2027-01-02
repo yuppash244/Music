@@ -27,10 +27,13 @@ class Dsp : AudioProcessor {
     private val low = FloatArray(2)
     private val echo = Array(2) { FloatArray(16384) }
     private var n = 0
+    private var used = ""
     private var phase = 0.0
 
     override fun configure(f: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (f.encoding != C.ENCODING_PCM_16BIT || f.channelCount > 2) throw AudioProcessor.UnhandledAudioFormatException(f)
+        if (f.encoding != C.ENCODING_PCM_16BIT) throw AudioProcessor.UnhandledAudioFormatException(f)
+        // surround files with more than two channels play untouched
+        if (f.channelCount > 2) { next = AudioProcessor.AudioFormat.NOT_SET; return f }
         next = f
         return f
     }
@@ -54,6 +57,7 @@ class Dsp : AudioProcessor {
         val rate = inputAudioFormat.sampleRate
         fun coef(hz: Int) = (1 - exp(-2 * PI * hz / rate)).toFloat()
         val mode = fx
+        if (mode != used) { used = mode; echo.forEach { it.fill(0f) }; low.fill(0f) }
         val k = coef(if (mode == "Live treble") 3500 else 200)
         val delay = (rate * if (mode == "Magic sound") 0.09 else 0.018).toInt().coerceAtMost(16000)
         val x = FloatArray(2)
@@ -108,9 +112,39 @@ object Player {
     var boost by mutableStateOf(false)
     var volume by mutableStateOf(1f)
 
-    val position get() = exo?.currentPosition?.toInt() ?: 0
+    var shuffle by mutableStateOf(false)
+    var repeatOne by mutableStateOf(false)
+    var lastSong: String? = null
+    private var resumeAt = 0
+    private var store: android.content.SharedPreferences? = null
+
+    private val loaded get() = exo?.takeIf { it.mediaItemCount > 0 }
+    val position get() = loaded?.currentPosition?.toInt() ?: resumeAt
     val duration get() = exo?.duration?.coerceAtLeast(0)?.toInt() ?: 0
     fun seek(ms: Int) { exo?.seekTo(ms.toLong()) }
+
+    // settings and the last song survive closing the app
+    fun restore(c: Context) {
+        if (store != null) return
+        val s = c.applicationContext.getSharedPreferences("player", Context.MODE_PRIVATE)
+        store = s
+        effect = s.getString("effect", effect)!!
+        on = s.getBoolean("on", true)
+        boost = s.getBoolean("boost", false)
+        volume = s.getFloat("volume", 1f)
+        shuffle = s.getBoolean("shuffle", false)
+        repeatOne = s.getBoolean("one", false)
+        lastSong = s.getString("song", null)
+        resumeAt = s.getInt("at", 0)
+    }
+
+    fun save() {
+        val e = store?.edit() ?: return
+        e.putString("effect", effect).putBoolean("on", on).putBoolean("boost", boost).putFloat("volume", volume)
+            .putBoolean("shuffle", shuffle).putBoolean("one", repeatOne)
+        if (loaded != null) songs.getOrNull(index)?.let { e.putString("song", it.uri.toString()).putInt("at", position) }
+        e.apply()
+    }
 
     private fun create(c: Context): ExoPlayer {
         val factory = object : DefaultRenderersFactory(c) {
@@ -120,8 +154,13 @@ object Player {
         val p = ExoPlayer.Builder(c, factory).setHandleAudioBecomingNoisy(true).build()
         p.setAudioAttributes(AudioAttributes.DEFAULT, true)
         p.addListener(object : androidx.media3.common.Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
-            override fun onMediaItemTransition(item: MediaItem?, reason: Int) { val found = songs.indexOfFirst { it.uri.toString() == item?.mediaId }; if (found >= 0) index = found }
+            var failures = 0
+            override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying; if (isPlaying) failures = 0; save() }
+            // a broken or deleted file is skipped instead of stopping the music
+            override fun onPlayerError(error: PlaybackException) {
+                if (failures++ < 3 && p.hasNextMediaItem()) { p.seekToNextMediaItem(); p.prepare(); p.play() }
+            }
+            override fun onMediaItemTransition(item: MediaItem?, reason: Int) { val found = songs.indexOfFirst { it.uri.toString() == item?.mediaId }; if (found >= 0) index = found; save() }
         })
         p.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ALL
         p.setWakeMode(C.WAKE_MODE_LOCAL)
@@ -166,16 +205,30 @@ object Player {
     }
 
     fun step(c: Context, d: Int) {
-        val p = exo ?: return play(c, index)
+        val p = loaded ?: return play(c, index + d)
         if (d > 0) p.seekToNextMediaItem() else p.seekToPreviousMediaItem()
+        p.prepare()
         p.play()
     }
 
     fun toggle(c: Context) {
-        val p = exo ?: return play(c, index)
-        if (p.isPlaying) p.pause() else p.play()
+        val p = loaded
+        if (p == null) {
+            val at = if (songs.getOrNull(index)?.uri?.toString() == lastSong) resumeAt else 0
+            resumeAt = 0
+            play(c, index)
+            if (at > 0) seek(at)
+        } else if (p.isPlaying) p.pause() else { p.prepare(); p.play() }
     }
 
-    fun apply() { dsp.fx = if (on) effect else ""; dsp.boost = boost; exo?.volume = volume }
+    fun apply() {
+        dsp.fx = if (on) effect else ""
+        dsp.boost = boost
+        exo?.volume = volume
+        exo?.shuffleModeEnabled = shuffle
+        exo?.repeatMode = if (repeatOne) androidx.media3.common.Player.REPEAT_MODE_ONE else androidx.media3.common.Player.REPEAT_MODE_ALL
+        save()
+    }
+
     fun pan(x: Float) { exo?.volume = volume }
 }

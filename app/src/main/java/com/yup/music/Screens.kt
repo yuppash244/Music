@@ -41,7 +41,7 @@ fun Header(text: String) = Text(text, color = Color.White, fontSize = 32.sp, fon
 @Composable
 fun SongRow(i: Int, queue: List<Int>) {
     val c = LocalContext.current
-    val s = Player.songs[i]
+    val s = Player.songs.getOrNull(i) ?: return
     val active = i == Player.index
     var editing by remember { mutableStateOf(false) }
     if (editing) EditDialog(i) { editing = false }
@@ -79,6 +79,7 @@ fun Home(pad: PaddingValues, allowed: Boolean, ask: () -> Unit) {
                 Box(Modifier.size(52.dp).glass(26, .35f), Alignment.Center) { Icon(Icons.Rounded.PlayArrow, "Shuffle", Modifier.size(32.dp), Color.White) }
             }
             if (!allowed) Button(ask) { Text("Allow access to your music") }
+            else if (Stage.scanned && all.isEmpty()) Text("No songs yet. Copy music to your phone and it will show up here.", color = Color(0xCCFFFFFF))
             Text("Songs", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 20.dp))
         }
         items(all) { SongRow(it, all) }

@@ -18,6 +18,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        Player.restore(this)
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         session = MediaSession.Builder(this, Player.ensure(this)).setSessionActivity(open).build()
     }
@@ -97,7 +98,10 @@ class PlaybackService : MediaSessionService() {
             val me = Intent(this, PlaybackService::class.java)
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(me) else startService(me)
             startForeground(1001, n)
-        } else getSystemService(NotificationManager::class.java).notify(1001, n)
+        } else {
+            if (!playing) stopForeground(STOP_FOREGROUND_DETACH)
+            getSystemService(NotificationManager::class.java).notify(1001, n)
+        }
         if (player.isPlaying) handler.postDelayed(tick, 3000)
     }
 

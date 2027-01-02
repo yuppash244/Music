@@ -48,7 +48,11 @@ fun lyricLines(text: String): List<Pair<Int?, String>> = text.lines().map { line
     if (m == null) null to line else (m.groupValues[1].toInt() * 60000 + (m.groupValues[2].toFloat() * 1000).toInt()) to m.groupValues[3].trim()
 }
 
-object Stage { var covered by mutableStateOf(false) }
+object Stage {
+    var covered by mutableStateOf(false)
+    var resumes by mutableStateOf(0)
+    var scanned by mutableStateOf(false)
+}
 
 private class Places {
     var root: LayoutCoordinates? = null
@@ -249,7 +253,10 @@ fun Now(pull: (Float) -> Unit, release: () -> Unit) {
                 }
             }
             Progress(position)
-            Row(Modifier.padding(vertical = 14.dp), Arrangement.spacedBy(30.dp), Alignment.CenterVertically) {
+            Row(Modifier.padding(vertical = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).press { Player.shuffle = !Player.shuffle; Player.apply() }, Alignment.Center) {
+                    Icon(Icons.Rounded.Shuffle, "Shuffle", Modifier.size(26.dp), if (Player.shuffle) MaterialTheme.colorScheme.primary else Color(0x99FFFFFF))
+                }
                 Box(Modifier.size(60.dp).press { Player.step(c, -1) }, Alignment.Center) { Icon(Icons.Rounded.SkipPrevious, "Previous", Modifier.size(44.dp), Color.White) }
                 Box(Modifier.size(76.dp).press { Player.toggle(c) }.background(Color.White, androidx.compose.foundation.shape.CircleShape), Alignment.Center) {
                     AnimatedContent(Player.playing, label = "play", transitionSpec = { scaleIn(initialScale = .4f) + fadeIn() togetherWith scaleOut(targetScale = .4f) + fadeOut() }) {
@@ -257,6 +264,9 @@ fun Now(pull: (Float) -> Unit, release: () -> Unit) {
                     }
                 }
                 Box(Modifier.size(60.dp).press { Player.step(c, 1) }, Alignment.Center) { Icon(Icons.Rounded.SkipNext, "Next", Modifier.size(44.dp), Color.White) }
+                Box(Modifier.size(44.dp).press { Player.repeatOne = !Player.repeatOne; Player.apply() }, Alignment.Center) {
+                    Icon(if (Player.repeatOne) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, "Repeat", Modifier.size(26.dp), if (Player.repeatOne) MaterialTheme.colorScheme.primary else Color(0x99FFFFFF))
+                }
             }
             Row(Modifier.fillMaxWidth().glass(40).padding(vertical = 4.dp)) {
                 Action(Icons.Rounded.Notes, if (showLyrics) "Cover" else "Lyrics") { showLyrics = !showLyrics }

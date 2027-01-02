@@ -94,8 +94,12 @@ fun loadCover(c: Context, uri: Uri, largest: Int = 360): ImageBitmap? = runCatch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Player.restore(this)
         setContent { App() }
     }
+
+    override fun onResume() { super.onResume(); Stage.resumes++ }
+    override fun onStop() { Player.save(); super.onStop() }
 }
 
 @Composable
@@ -130,20 +134,28 @@ fun App() {
     }
     val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
     var allowed by remember { mutableStateOf(c.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
-    LaunchedEffect(Unit) { if (!allowed) ask.launch(permission) }
-    LaunchedEffect(allowed) { if (allowed && !Player.playing) run {
-        val found = withContext(Dispatchers.IO) { scan(c) }
-        val current = Player.songs.getOrNull(Player.index)?.uri
-        Player.songs = found
-        Player.index = found.indexOfFirst { it.uri == current }.coerceAtLeast(0)
-        Player.queue = emptyList()
-    } }
-    LaunchedEffect(Unit) { Updater.check(c) }
-    LaunchedEffect(Player.effect, Player.on, Player.playing) {
-        var t = 0f
-        while (Player.playing && Player.on && Player.effect == "3D rotate") { t += .05f; Player.pan(sin(t)); delay(50) }
+    var denied by remember { mutableStateOf(false) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it; denied = !it }
+    val request = {
+        if (denied && !(c as ComponentActivity).shouldShowRequestPermissionRationale(permission))
+            c.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", c.packageName, null)))
+        else ask.launch(permission)
     }
+    LaunchedEffect(Unit) { if (!allowed) ask.launch(permission) }
+    // checked again on every return to the app, so new downloads and granted permission show up
+    LaunchedEffect(Stage.resumes, allowed) {
+        allowed = c.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+        if (!allowed) return@LaunchedEffect
+        val found = withContext(Dispatchers.IO) { scan(c) }
+        if (found != Player.songs) {
+            val current = Player.songs.getOrNull(Player.index)?.uri?.toString() ?: Player.lastSong
+            Player.songs = found
+            Player.index = found.indexOfFirst { it.uri.toString() == current }.coerceAtLeast(0)
+            Player.queue = emptyList()
+        }
+        Stage.scanned = true
+    }
+    LaunchedEffect(Unit) { Updater.check(c) }
 
     val song = Player.songs.getOrNull(Player.index)
     var open by remember { mutableStateOf(false) }
@@ -174,7 +186,7 @@ fun App() {
                 (slideInHorizontally(spring(.85f, 300f)) { it / 4 * dir } + fadeIn()) togetherWith fadeOut(tween(120))
             }, label = "tab") { page ->
                 saved.SaveableStateProvider(page) { when (page) {
-                    0 -> Home(pad, allowed) { ask.launch(permission) }
+                    0 -> Home(pad, allowed) { request() }
                     1 -> Library(pad)
                     3 -> {
                         val list = Player.songs.withIndex().filter { !it.value.call && page == 3 && "${it.value.title} ${it.value.artist}".contains(query, true) }

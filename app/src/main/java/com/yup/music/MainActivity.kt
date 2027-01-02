@@ -256,21 +256,21 @@ fun App() {
             }
             }
             if (song != null) {
-                val compact = small && !dockTop
-                val playerWidth by animateDpAsState(
-                    if (compact) 62.dp else maxWidth - 24.dp,
-                    spring(dampingRatio = .78f, stiffness = 360f),
-                    label = "player-width"
-                )
-                val playerHeight by animateDpAsState(
-                    if (compact) 62.dp else 64.dp,
-                    spring(dampingRatio = .76f, stiffness = 390f),
-                    label = "player-height"
-                )
-                val playerX by animateDpAsState(if (compact) 14.dp else 12.dp, spring(.78f, 380f), label = "player-x")
-                val playerLift by animateDpAsState(if (compact) 30.dp else 104.dp, spring(.78f, 340f), label = "player-y")
-                val contentAlpha by animateFloatAsState(if (compact) 0f else 1f, tween(150, easing = FastOutSlowInEasing), label = "player-labels")
                 BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val compact = small && !dockTop
+                    val playerWidth by animateDpAsState(
+                        if (compact) 62.dp else maxWidth - 24.dp,
+                        spring(dampingRatio = .78f, stiffness = 360f),
+                        label = "player-width"
+                    )
+                    val playerHeight by animateDpAsState(
+                        if (compact) 62.dp else 64.dp,
+                        spring(dampingRatio = .76f, stiffness = 390f),
+                        label = "player-height"
+                    )
+                    val playerX by animateDpAsState(if (compact) 14.dp else 12.dp, spring(.78f, 380f), label = "player-x")
+                    val playerLift by animateDpAsState(if (compact) 30.dp else 104.dp, spring(.78f, 340f), label = "player-y")
+                    val contentAlpha by animateFloatAsState(if (compact) 0f else 1f, tween(150, easing = FastOutSlowInEasing), label = "player-labels")
                     Row(
                         Modifier
                             .align(Alignment.BottomStart)
@@ -315,8 +315,11 @@ fun App() {
                     }
                 }
             }
+            val dockStart by animateDpAsState(if (small && !dockTop) 82.dp else 12.dp,
+                spring(dampingRatio = .82f, stiffness = 360f), label = "dock-left-space")
             Dock(tab, dockTop, locked, { tab = it; small = false }, { dockTop = it; prefs.edit().putBoolean("top", it).apply() },
-                Modifier.align(if (dockTop) Alignment.TopCenter else Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 28.dp)
+                Modifier.align(if (dockTop) Alignment.TopCenter else Alignment.BottomCenter)
+                    .padding(start = if (dockTop) 12.dp else dockStart, end = 12.dp, top = 28.dp, bottom = 28.dp)
                     .graphicsLayer {
                         val t = tucked.value
                         scaleX = 1f - .18f * t

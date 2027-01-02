@@ -271,7 +271,7 @@ fun App() {
                     val playerX by animateDpAsState(if (compact) 14.dp else 12.dp, spring(.78f, 380f), label = "player-x")
                     val playerLift by animateDpAsState(if (compact) 30.dp else 104.dp, spring(.78f, 340f), label = "player-y")
                     val contentAlpha by animateFloatAsState(if (compact) 0f else 1f, tween(150, easing = FastOutSlowInEasing), label = "player-labels")
-                    Row(
+                    Box(
                         Modifier
                             .align(Alignment.BottomStart)
                             .offset(x = playerX, y = -playerLift)
@@ -279,37 +279,54 @@ fun App() {
                             .height(playerHeight)
                             .shadow(if (compact) 18.dp else 10.dp, RoundedCornerShape(if (compact) 32.dp else 34.dp))
                             .liquid(if (compact) 32 else 34)
-                            .clickable { if (compact) open = true else open = true }
-                            .padding(if (compact) 5.dp else 9.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .clickable { open = true }
                     ) {
-                        if (compact) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Cover(song.uri, Modifier.fillMaxSize(), 28)
-                                Box(
-                                    Modifier.align(Alignment.BottomEnd).size(24.dp)
-                                        .background(Color(0xD916171C), CircleShape)
-                                        .border(1.dp, Color(0x99FFFFFF), CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        if (Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                        contentDescription = "Open player",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(16.dp)
+                        AnimatedContent(
+                            targetState = compact,
+                            transitionSpec = {
+                                (fadeIn(tween(190, easing = FastOutSlowInEasing)) +
+                                    scaleIn(spring(dampingRatio = .72f, stiffness = 420f), initialScale = .82f))
+                                    .togetherWith(
+                                        fadeOut(tween(110, easing = FastOutSlowInEasing)) +
+                                            scaleOut(tween(170, easing = FastOutSlowInEasing), targetScale = .9f)
                                     )
+                            },
+                            label = "player-content-morph",
+                            modifier = Modifier.fillMaxSize()
+                        ) { isCompact ->
+                            if (isCompact) {
+                                Box(Modifier.fillMaxSize().padding(5.dp), contentAlignment = Alignment.Center) {
+                                    Cover(song.uri, Modifier.fillMaxSize(), 28)
+                                    Box(
+                                        Modifier.align(Alignment.BottomEnd).size(24.dp)
+                                            .background(Color(0xD916171C), CircleShape)
+                                            .border(1.dp, Color(0x99FFFFFF), CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            if (Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                            contentDescription = "Open player",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
-                            }
-                        } else {
-                            Cover(song.uri, Modifier.size(46.dp), 23)
-                            Column(Modifier.weight(1f).padding(horizontal = 12.dp).graphicsLayer { alpha = contentAlpha }) {
-                                Text(song.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                Text(song.artist, color = Color(0xFFB3B3B3), maxLines = 1, fontSize = 12.sp)
-                            }
-                            IconButton({ Player.toggle(c) }) {
-                                Icon(if (Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    "Play or pause", tint = Color.White)
+                            } else {
+                                Row(
+                                    Modifier.fillMaxSize().padding(9.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Cover(song.uri, Modifier.size(46.dp), 23)
+                                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                        Text(song.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                            fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(song.artist, color = Color(0xFFB3B3B3), maxLines = 1, fontSize = 12.sp)
+                                    }
+                                    IconButton({ Player.toggle(c) }) {
+                                        Icon(if (Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                            "Play or pause", tint = Color.White)
+                                    }
+                                }
                             }
                         }
                     }

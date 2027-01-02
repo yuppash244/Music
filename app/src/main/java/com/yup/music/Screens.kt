@@ -31,12 +31,14 @@ import java.net.URLEncoder
 fun Modifier.press(onClick: () -> Unit): Modifier = composed {
     val source = remember { MutableInteractionSource() }
     val down by source.collectIsPressedAsState()
-    val s by animateFloatAsState(if (down) .94f else 1f, spring(.45f, 500f), label = "press")
+    val s by animateFloatAsState(if (down) .94f else 1f, spring(dampingRatio = .58f, stiffness = 520f), label = "press")
     scale(s).clickable(source, null, onClick = onClick)
 }
 
 @Composable
-fun Header(text: String) = Text(text, color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
+fun Header(text: String) = Text(text, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold,
+    modifier = Modifier.padding(bottom = 10.dp).graphicsLayer { },
+    letterSpacing = (-.7).sp)
 
 @Composable
 fun SongRow(i: Int, queue: List<Int>) {
@@ -46,7 +48,7 @@ fun SongRow(i: Int, queue: List<Int>) {
     var editing by remember { mutableStateOf(false) }
     if (editing) EditDialog(i) { editing = false }
     Row(Modifier.fillMaxWidth().press { Player.queue = queue; Player.play(c, i) }
-        .padding(vertical = 4.dp).tile(36, if (active) .22f else .08f).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        .padding(vertical = 4.dp).glass(30, if (active) .25f else .12f).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Cover(s.uri, Modifier.size(54.dp), 27)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(s.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -93,7 +95,7 @@ fun Library(pad: PaddingValues) {
     val songs = Player.songs.filter { !it.call }
     val calls = Player.songs.indices.filter { Player.songs[it].call }
     fun key(s: Song) = if (mode == "Albums") s.album else s.artist
-    AnimatedContent(open, label = "lib", transitionSpec = { (fadeIn(tween(300)) + scaleIn(initialScale = .92f)) togetherWith fadeOut(tween(120)) }) { group ->
+    AnimatedContent(open, label = "lib", transitionSpec = { (fadeIn(spring(dampingRatio = .82f, stiffness = 300f)) + scaleIn(spring(.82f, 300f), initialScale = .92f)) togetherWith fadeOut(tween(120)) }) { group ->
         if (group != null) {
             val ids = songs.indices.filter { key(songs[it]) == group }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {

@@ -255,94 +255,20 @@ fun App() {
                 } }
             }
             }
-            if (song != null) {
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val compact = small && !dockTop
-                    val playerWidth by animateDpAsState(
-                        if (compact) 62.dp else maxWidth - 24.dp,
-                        spring(dampingRatio = .78f, stiffness = 360f),
-                        label = "player-width"
-                    )
-                    val playerHeight by animateDpAsState(
-                        if (compact) 62.dp else 64.dp,
-                        spring(dampingRatio = .76f, stiffness = 390f),
-                        label = "player-height"
-                    )
-                    val playerX by animateDpAsState(if (compact) 14.dp else 12.dp, spring(.78f, 380f), label = "player-x")
-                    val playerLift by animateDpAsState(if (compact) 30.dp else 104.dp, spring(.78f, 340f), label = "player-y")
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomStart)
-                            .offset(x = playerX, y = -playerLift)
-                            .width(playerWidth)
-                            .height(playerHeight)
-                            .shadow(if (compact) 18.dp else 10.dp, RoundedCornerShape(if (compact) 32.dp else 34.dp))
-                            .liquid(if (compact) 32 else 34)
-                            .clickable { open = true }
-                    ) {
-                        AnimatedContent(
-                            targetState = compact,
-                            transitionSpec = {
-                                (fadeIn(tween(190, easing = FastOutSlowInEasing)) +
-                                    scaleIn(spring(dampingRatio = .72f, stiffness = 420f), initialScale = .82f))
-                                    .togetherWith(
-                                        fadeOut(tween(110, easing = FastOutSlowInEasing)) +
-                                            scaleOut(tween(170, easing = FastOutSlowInEasing), targetScale = .9f)
-                                    )
-                            },
-                            label = "player-content-morph",
-                            modifier = Modifier.fillMaxSize()
-                        ) { isCompact ->
-                            if (isCompact) {
-                                Box(Modifier.fillMaxSize().padding(5.dp), contentAlignment = Alignment.Center) {
-                                    Cover(song.uri, Modifier.fillMaxSize(), 28)
-                                    Box(
-                                        Modifier.align(Alignment.BottomEnd).size(24.dp)
-                                            .background(Color(0xD916171C), CircleShape)
-                                            .border(1.dp, Color(0x99FFFFFF), CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            if (Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                            contentDescription = "Open player",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            } else {
-                                Row(
-                                    Modifier.fillMaxSize().padding(9.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Cover(song.uri, Modifier.size(46.dp), 23)
-                                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                        Text(song.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                            fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                        Text(song.artist, color = Color(0xFFB3B3B3), maxLines = 1, fontSize = 12.sp)
-                                    }
-                                    IconButton({ Player.toggle(c) }) {
-                                        Icon(if (Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                            "Play or pause", tint = Color.White)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            val dockStart by animateDpAsState(if (small && !dockTop) 82.dp else 12.dp,
-                spring(dampingRatio = .82f, stiffness = 360f), label = "dock-left-space")
             Dock(tab, dockTop, locked, { tab = it; small = false }, { dockTop = it; prefs.edit().putBoolean("top", it).apply() },
                 Modifier.align(if (dockTop) Alignment.TopCenter else Alignment.BottomCenter)
-                    .padding(start = if (dockTop) 12.dp else dockStart, end = 12.dp, top = 28.dp, bottom = 28.dp)
+                    .padding(horizontal = 12.dp, vertical = 28.dp)
                     .graphicsLayer {
                         val t = tucked.value
                         scaleX = 1f - .18f * t
                         scaleY = 1f - .18f * t
                         translationY = t * 16.dp.toPx()
                         transformOrigin = TransformOrigin(.5f, 1f)
-                    })
+                    },
+                song = song,
+                compactPlayer = small && !dockTop,
+                openPlayer = { open = true })
+
             PlayerSheet(open) { open = false }
         }
     }

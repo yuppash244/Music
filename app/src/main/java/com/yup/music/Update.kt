@@ -40,8 +40,20 @@ object Updater {
                 JSONObject(open("https://api.github.com/repos/yuppash244/Music/releases/latest").getInputStream().bufferedReader().use { it.readText() })
             }
         }.onSuccess {
-            val build = it.getString("tag_name").substringAfter("build-").toIntOrNull() ?: 0
-            link = it.getJSONArray("assets").getJSONObject(0).getString("browser_download_url")
+            val tag = it.optString("tag_name")
+            val build = Regex("""build-(\d+)""", RegexOption.IGNORE_CASE)
+                .find(tag)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+            val assets = it.optJSONArray("assets")
+            val apk = assets?.let { list ->
+                (0 until list.length()).map { index -> list.optJSONObject(index) }
+                    .filterNotNull()
+                    .firstOrNull { asset ->
+                        asset.optString("name").endsWith(".apk", ignoreCase = true) &&
+                            asset.optString("browser_download_url").startsWith("https://")
+                    }
+            }
+            check(build > 0 && apk != null) { "Release does not contain a valid versioned APK" }
+            link = apk.getString("browser_download_url")
             newer = if (build > installed(c)) build else 0
             status = if (newer > 0) "Build $newer is ready" else "You have the latest version"
         }.onFailure { status = "Couldn’t check. Try again later." }

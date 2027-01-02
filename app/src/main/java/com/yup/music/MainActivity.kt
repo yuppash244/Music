@@ -266,7 +266,7 @@ fun App() {
                 ) + fadeIn(tween(240)) + scaleIn(spring(dampingRatio = .78f, stiffness = 330f), initialScale = .90f),
                 exit = slideOutVertically(
                     animationSpec = spring(dampingRatio = .78f, stiffness = 390f),
-                    targetOffsetY = { it + 58.dp.roundToPx() }
+                    targetOffsetY = { it + 58 }
                 ) + fadeOut(tween(170)) + scaleOut(
                     spring(dampingRatio = .72f, stiffness = 420f), targetScale = .38f
                 ),

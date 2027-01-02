@@ -1,11 +1,6 @@
 package com.yup.music
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.*
@@ -108,14 +103,14 @@ fun Dock(
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(with(density) { playerWidthPx.toDp() }).fillMaxHeight(),
                     contentAlignment = Alignment.Center) {
-                    AnimatedVisibility(
-                        visible = showPlayer && playerProgress > .92f,
-                        enter = fadeIn(tween(170)) + expandHorizontally(spring(.72f, 420f), expandFrom = Alignment.Start),
-                        exit = fadeOut(tween(100)) + shrinkHorizontally(tween(170), shrinkTowards = Alignment.Start)
-                    ) {
-                        Box(Modifier.size(46.dp).shadow(10.dp, CircleShape).clip(CircleShape)
+                    if (song != null) {
+                        Box(Modifier.size(46.dp).graphicsLayer {
+                            alpha = playerProgress
+                            scaleX = .78f + .22f * playerProgress
+                            scaleY = .78f + .22f * playerProgress
+                        }.shadow(10.dp, CircleShape).clip(CircleShape)
                             .border(1.dp, Color(0xCCFFFFFF), CircleShape), contentAlignment = Alignment.Center) {
-                            Cover(song!!.uri, Modifier.fillMaxSize(), 23)
+                            Cover(song.uri, Modifier.fillMaxSize(), 23)
                             Box(Modifier.align(Alignment.BottomEnd).size(19.dp)
                                 .background(Color(0xDD171820), CircleShape)
                                 .border(1.dp, Color(0x99FFFFFF), CircleShape), contentAlignment = Alignment.Center) {

@@ -133,36 +133,92 @@ fun Library(pad: PaddingValues) {
     var mode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("Albums") }
     var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     BackHandler(open != null) { open = null }
-    val songs = Player.songs.filter { !it.call }
+    val indexed = Player.songs.withIndex().filter { !it.value.call }
     val calls = Player.songs.indices.filter { Player.songs[it].call }
-    fun key(s: Song) = if (mode == "Albums") s.album else s.artist
-    AnimatedContent(open, label = "lib", transitionSpec = { (fadeIn(spring(dampingRatio = .82f, stiffness = 300f)) + scaleIn(spring(.82f, 300f), initialScale = .92f)) togetherWith fadeOut(tween(120)) }) { group ->
+    fun groupName(song: Song) = if (mode == "Albums") song.album else song.artist
+    val groups = indexed.groupBy { groupName(it.value) }.toList().sortedBy { it.first.lowercase() }
+    AnimatedContent(open, label = "library-detail",
+        transitionSpec = {
+            (fadeIn(spring(dampingRatio = .82f, stiffness = 300f)) +
+                scaleIn(spring(dampingRatio = .82f, stiffness = 300f), initialScale = .94f)) togetherWith
+                (fadeOut(tween(130)) + scaleOut(tween(130), targetScale = .98f))
+        }) { group ->
         if (group != null) {
-            val ids = songs.indices.filter { key(songs[it]) == group }
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
-                item { IconButton({ open = null }) { Icon(Icons.Rounded.ArrowBack, "Back", tint = Color.White) }; Header(group) }
-                items(ids) { SongRow(it, ids) }
+            val tracks = indexed.filter { groupName(it.value) == group }
+            val queue = tracks.map { it.index }
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton({ open = null }) { Icon(Icons.Rounded.ArrowBack, "Back", tint = Color.White) }
+                        Text("LIBRARY", color = Color(0xAAFFFFFF), fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                    }
+                    Text(group, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(bottom = 8.dp))
+                    Text("${tracks.size} songs", color = Color(0xAAFFFFFF), fontSize = 13.sp)
+                }
+                items(tracks, key = { it.value.uri.toString() }) { track -> SongRow(track.index, queue) }
             }
-        } else LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = pad,
-            horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            item(span = { GridItemSpan(2) }) {
-                Column {
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                Column(Modifier.padding(start = 20.dp, end = 20.dp, top = pad.calculateTopPadding(), bottom = 12.dp)) {
                     Header("Library")
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        listOf("Albums", "Artists", "Calls").forEach {
-                            Text(it, Modifier.press { mode = it }.glass(20, if (mode == it) .3f else .08f).padding(horizontal = 20.dp, vertical = 10.dp), Color.White)
+                    Row(Modifier.fillMaxWidth().glass(28, .12f).padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf("Albums", "Artists", "Calls").forEach { choice ->
+                            val selected = mode == choice
+                            Box(Modifier.weight(1f).clip(RoundedCornerShape(22.dp))
+                                .background(if (selected) Color.White.copy(alpha = .20f) else Color.Transparent)
+                                .press { mode = choice }.padding(vertical = 11.dp), Alignment.Center) {
+                                Text(choice, color = Color.White, fontSize = 13.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                            }
                         }
                     }
+                    Text(when (mode) {
+                        "Calls" -> "Recordings"
+                        "Artists" -> "${groups.size} artists"
+                        else -> "${groups.size} albums"
+                    }, color = Color(0xAAFFFFFF), fontSize = 13.sp, modifier = Modifier.padding(top = 14.dp))
                 }
-            }
-            if (mode == "Calls") {
-                item(span = { GridItemSpan(2) }) { Text(if (calls.isEmpty()) "No call recordings found" else "Call recordings", color = Color.White) }
-                items(calls, span = { GridItemSpan(2) }) { SongRow(it, calls) }
-            } else items(songs.groupBy { key(it) }.toList()) { (name, list) ->
-                Column(Modifier.press { open = name }.glass(36, .08f).padding(10.dp)) {
-                    Cover(list[0].uri, Modifier.fillMaxWidth().aspectRatio(1f), if (mode == "Artists") 100 else 28)
-                    Text(name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(top = 8.dp))
-                    Text("${list.size} songs", color = Color(0x99FFFFFF), fontSize = 12.sp)
+                if (mode == "Calls") {
+                    if (calls.isEmpty()) Box(Modifier.fillMaxSize(), Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Rounded.MicNone, null, Modifier.size(42.dp), Color(0x99FFFFFF))
+                            Text("No call recordings found", color = Color(0xCCFFFFFF),
+                                modifier = Modifier.padding(top = 10.dp))
+                        }
+                    } else LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 150.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(calls, key = { Player.songs[it].uri.toString() }) { SongRow(it, calls) }
+                    }
+                } else if (groups.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Rounded.LibraryMusic, null, Modifier.size(48.dp), Color(0x99FFFFFF))
+                            Text("Your library is waiting", color = Color.White, fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+                            Text("Add music to your device to see it here", color = Color(0xAAFFFFFF),
+                                fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
+                        }
+                    }
+                } else LazyVerticalGrid(GridCells.Fixed(2), contentPadding = PaddingValues(
+                    start = 20.dp, end = 20.dp, bottom = 150.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    items(groups, key = { it.first }) { (name, tracks) ->
+                        Column(Modifier.press { open = name }) {
+                            Box(Modifier.fillMaxWidth().aspectRatio(1f).shadow(14.dp, RoundedCornerShape(24.dp))
+                                .clip(RoundedCornerShape(24.dp))) {
+                                Cover(tracks.first().value.uri, Modifier.fillMaxSize(), 24)
+                                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(54.dp)
+                                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xAA000000)))))
+                            }
+                            Text(name, color = Color.White, fontWeight = FontWeight.SemiBold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 8.dp))
+                            Text("${tracks.size} songs", color = Color(0x99FFFFFF), fontSize = 12.sp)
+                        }
+                    }
                 }
             }
         }

@@ -255,6 +255,47 @@ fun App() {
                 } }
             }
             }
+            AnimatedVisibility(
+                visible = song != null && !small && !dockTop,
+                enter = slideInVertically(
+                    animationSpec = spring(dampingRatio = .78f, stiffness = 360f),
+                    initialOffsetY = { it / 2 }
+                ) + fadeIn(tween(220)) + scaleIn(spring(.78f, 360f), initialScale = .94f),
+                exit = slideOutVertically(
+                    animationSpec = spring(dampingRatio = .82f, stiffness = 420f),
+                    targetOffsetY = { it + 42 }
+                ) + fadeOut(tween(130)) + scaleOut(tween(180), targetScale = .92f),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 14.dp, vertical = 108.dp)
+            ) {
+                song?.let { current ->
+                    Row(
+                        Modifier.fillMaxWidth().height(70.dp)
+                            .shadow(18.dp, RoundedCornerShape(28.dp))
+                            .liquid(28)
+                            .clickable { open = true }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Cover(current.uri, Modifier.size(52.dp), 20)
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text(current.title, color = Color.White, fontWeight = FontWeight.SemiBold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+                            Text(current.artist, color = Color(0xBFFFFFFF), maxLines = 1,
+                                overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
+                        }
+                        IconButton(onClick = { Player.step(c, -1) }) {
+                            Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Color.White)
+                        }
+                        IconButton(onClick = { Player.toggle(c) }) {
+                            Icon(if (Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                "Play or pause", tint = Color.White, modifier = Modifier.size(27.dp))
+                        }
+                        IconButton(onClick = { Player.step(c, 1) }) {
+                            Icon(Icons.Rounded.SkipNext, "Next", tint = Color.White)
+                        }
+                    }
+                }
+            }
             Dock(tab, dockTop, locked, { tab = it; small = false }, { dockTop = it; prefs.edit().putBoolean("top", it).apply() },
                 Modifier.align(if (dockTop) Alignment.TopCenter else Alignment.BottomCenter)
                     .padding(horizontal = 12.dp, vertical = 28.dp)

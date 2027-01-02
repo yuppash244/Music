@@ -1,6 +1,13 @@
 package com.yup.music
 
 import androidx.compose.animation.core.*
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.*
@@ -40,6 +47,8 @@ fun Dock(
     val isTop by rememberUpdatedState(top)
     val fixed by rememberUpdatedState(locked)
     val showPlayer = compactPlayer && song != null
+    val pulse = rememberInfiniteTransition(label = "dock-art-pulse").animateFloat(1f, 1.045f,
+        infiniteRepeatable(tween(1250, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "art-pulse")
     val playerProgress by animateFloatAsState(if (showPlayer) 1f else 0f,
         spring(dampingRatio = .72f, stiffness = 360f), label = "dock-player-slot")
     val press by animateFloatAsState(if (finger != null) 1f else 0f, spring(.55f, 420f), label = "press")

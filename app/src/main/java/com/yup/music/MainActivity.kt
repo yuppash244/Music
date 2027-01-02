@@ -255,16 +255,72 @@ fun App() {
                 } }
             }
             }
-            if (song != null) Row(Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = if (dockTop) 24.dp else 104.dp)
-                .graphicsLayer { val t = tucked.value; translationY = t * 22.dp.toPx(); scaleX = 1f - .06f * t; scaleY = 1f - .04f * t }
-                .fillMaxWidth().liquid(34).clickable { open = true }.padding(9.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Cover(song.uri, Modifier.size(46.dp), 23)
-                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text(song.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text(song.artist, color = Color(0xFFB3B3B3), maxLines = 1, fontSize = 12.sp)
+            if (song != null) {
+                AnimatedContent(
+                    targetState = small && !dockTop,
+                    transitionSpec = {
+                        (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                            scaleIn(spring(dampingRatio = .72f, stiffness = 420f), initialScale = .72f))
+                            .togetherWith(
+                                fadeOut(tween(120, easing = FastOutSlowInEasing)) +
+                                    scaleOut(tween(180, easing = FastOutSlowInEasing), targetScale = .82f)
+                            ).using(SizeTransform(clip = false))
+                    },
+                    label = "mini-player-collapse",
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(bottom = if (dockTop) 104.dp else 104.dp)
+                ) { collapsed ->
+                    if (collapsed) {
+                        Box(Modifier.fillMaxWidth().padding(end = 18.dp), contentAlignment = Alignment.CenterEnd) {
+                            Box(
+                                Modifier
+                                    .size(62.dp)
+                                    .shadow(18.dp, CircleShape)
+                                    .liquid(31)
+                                    .clickable { open = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Cover(song.uri, Modifier.fillMaxSize().padding(3.dp), 30)
+                                Box(
+                                    Modifier.align(Alignment.BottomEnd).padding(1.dp)
+                                        .size(23.dp).background(Color(0xCC171717), CircleShape)
+                                        .border(1.dp, Color(0x99FFFFFF), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        if (Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = "Play or pause",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                                .liquid(34)
+                                .clickable { open = true }
+                                .padding(9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Cover(song.uri, Modifier.size(46.dp), 23)
+                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                Text(song.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text(song.artist, color = Color(0xFFB3B3B3), maxLines = 1, fontSize = 12.sp)
+                            }
+                            IconButton({ Player.toggle(c) }) {
+                                Icon(if (Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    "Play or pause", tint = Color.White)
+                            }
+                        }
+                    }
                 }
-                IconButton({ Player.toggle(c) }) { Icon(if (Player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play or pause", tint = Color.White) }
             }
             Dock(tab, dockTop, locked, { tab = it; small = false }, { dockTop = it; prefs.edit().putBoolean("top", it).apply() },
                 Modifier.align(if (dockTop) Alignment.TopCenter else Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 28.dp)

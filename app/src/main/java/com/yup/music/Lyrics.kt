@@ -23,29 +23,64 @@ import java.net.URL
 import java.net.URLEncoder
 import kotlin.math.abs
 
-// Looks the song up on LRCLIB, a free community lyrics database
-fun findLyrics(title: String, artist: String, seconds: Int, version: Int = 0): String? {
-    var t = title.replace(Regex("""\([^)]*\)|\[[^\]]*\]"""), " ")
-        .replace(Regex("(?i)official (music )?(video|audio)|lyric video"), " ")
-    var a = artist.replace(Regex("(?i)vevo| - topic|<unknown>|unknown artist"), " ")
-    if (" - " in t) { a = t.substringBefore(" - "); t = t.substringAfter(" - ") }
-    fun enc(s: String) = URLEncoder.encode(s.trim(), "UTF-8")
-    fun search(query: String): JSONArray {
-        val link = URL("https://lrclib.net/api/search?$query").openConnection()
-        link.setRequestProperty("User-Agent", "MusicApp (github.com/yuppash244/Music)")
-        link.connectTimeout = 8000
-        link.readTimeout = 8000
-        return JSONArray(link.getInputStream().bufferedReader().use { it.readText() })
+// Looks the song up on LRCLIB. Rank candidates instead of rejecting duration variants.
+fun findLyrics(title: String, artist: String, seconds: Int, version: Int = 0): String? = runCatching {
+    fun clean(value: String): String = value
+        .replace(Regex("""\\([^)]*\\)|\\[[^]]*\\]"""), " ")
+        .replace(Regex("(?i)official (music )?(video|audio)|lyric video|vevo| - topic"), " ")
+        .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim().lowercase()
+    val rawTitle = title.trim()
+    val rawArtist = artist.trim()
+    val titleCandidates = linkedSetOf(rawTitle)
+    titleCandidates += rawTitle.replace(Regex("""\\([^)]*\\)|\\[[^]]*\\]"""), " ").trim()
+    if (" - " in rawTitle) titleCandidates += rawTitle.substringAfter(" - ").trim()
+    val artistCandidates = linkedSetOf(rawArtist, rawArtist.replace(Regex("(?i)vevo| - topic|<unknown>|unknown artist"), " ").trim())
+    fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+    val results = linkedMapOf<String, org.json.JSONObject>()
+    fun request(query: String) {
+        runCatching {
+            val conn = URL("https://lrclib.net/api/search?$query").openConnection().apply {
+                connectTimeout = 6000; readTimeout = 8000
+                setRequestProperty("User-Agent", "MusicApp (github.com/yuppash244/Music)")
+            }
+            try {
+                val array = JSONArray(conn.getInputStream().bufferedReader().use { it.readText() })
+                for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    val key = item.optString("id", item.toString())
+                    results.putIfAbsent(key, item)
+                }
+            } finally { (conn as? java.net.HttpURLConnection)?.disconnect() }
+        }
     }
-    var list = search("track_name=${enc(t)}&artist_name=${enc(a)}")
-    if (list.length() == 0) list = search("q=${enc("$t $a")}")
-    // closest running time first: it is the most likely to be the same edit of the song
-    val near = (0 until list.length()).map { list.getJSONObject(it) }.filter { abs(it.optDouble("duration") - seconds) < 12 }
-        .sortedBy { abs(it.optDouble("duration") - seconds) }
-    fun all(key: String) = near.mapNotNull { if (it.isNull(key)) null else it.optString(key).ifBlank { null } }.distinct()
-    val found = all("syncedLyrics").ifEmpty { all("plainLyrics") }
-    return if (found.isEmpty()) null else found[version % found.size]
-}
+    for (t in titleCandidates) for (a in artistCandidates) {
+        if (t.isNotBlank() && a.isNotBlank()) request("track_name=${enc(t)}&artist_name=${enc(a)}")
+    }
+    if (results.isEmpty()) request("q=${enc("$rawTitle $rawArtist")}")
+    val targetTitle = clean(rawTitle)
+    val targetArtist = clean(rawArtist)
+    val ranked = results.values.mapNotNull { item ->
+        val synced = item.optString("syncedLyrics").takeIf { it.isNotBlank() }
+        val plain = item.optString("plainLyrics").takeIf { it.isNotBlank() }
+        if (synced == null && plain == null) return@mapNotNull null
+        val foundTitle = clean(item.optString("trackName"))
+        val foundArtist = clean(item.optString("artistName"))
+        val duration = item.optDouble("duration", -1.0)
+        val titleScore = when {
+            foundTitle == targetTitle -> 100
+            foundTitle.contains(targetTitle) || targetTitle.contains(foundTitle) -> 65
+            else -> 0
+        }
+        val artistScore = when {
+            foundArtist == targetArtist -> 50
+            foundArtist.contains(targetArtist) || targetArtist.contains(foundArtist) -> 25
+            else -> 0
+        }
+        val durationPenalty = if (duration > 0 && seconds > 0) (kotlin.math.abs(duration - seconds) * 1.5).toInt().coerceAtMost(35) else 8
+        Triple(item, titleScore + artistScore - durationPenalty + if (synced != null) 8 else 0, synced ?: plain!!)
+    }.sortedByDescending { it.second }
+    ranked.getOrNull(version.mod(ranked.size))?.third
+}.getOrNull()
 
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
